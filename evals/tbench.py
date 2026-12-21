@@ -385,15 +385,16 @@ def collect() -> dict[str, dict[str, dict]]:
     return rows
 
 
-def cmd_report(_args) -> int:
-    rows = collect()
-    meta = _tasks_meta()
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "results.json").write_text(json.dumps(rows, indent=2, default=str))
-    lines = [f"# {BENCHES[BENCH]['title']} — Loom vs reference harnesses ({date.today()})", ""]
-    lines += ["| Config | Graded | Passed | Pass rate | Hit timeout | Ungraded (infra) | "
-              "Cloud cost | Median agent time |",
-              "|---|---|---|---|---|---|---|---|"]
+def _is_local_config(config: str) -> bool:
+    """A local-only row: every harness on the one Splash model (the *-local configs)."""
+    return "local" in config.split("-")[1:]
+
+
+def _tables(rows: dict[str, dict[str, dict]], meta: dict, *, cost_note: list[str]) -> list[str]:
+    """The summary and per-task tables for one set of configs."""
+    lines = ["| Config | Graded | Passed | Pass rate | Hit timeout | Ungraded (infra) | "
+             "Cloud cost | Median agent time | Median time, passed |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for config, tasks in rows.items():
         tasks = {t: r for t, r in tasks.items() if t not in BROKEN_TASKS}
         graded = [r for r in tasks.values() if r["reward"] is not None]
@@ -403,15 +404,13 @@ def cmd_report(_args) -> int:
         cost = sum(r["cost"] or 0 for r in tasks.values())
         times = sorted(r["seconds"] for r in graded if r["seconds"])
         med = times[len(times) // 2] / 60 if times else 0
+        won = sorted(r["seconds"] for r in graded if r["seconds"] and r["reward"] >= 1)
+        med_won = f"{won[len(won) // 2] / 60:.1f} min" if won else "—"
         rate = f"{passed / n:.0%}" if n else "—"
         lines.append(f"| {config} | {n} | {passed} | {rate} | {timeouts} | {len(tasks) - n} | "
-                     f"${cost:.2f} | {med:.1f} min |")
-    lines += ["", "Loom cost: every cloud call in the trial's usage log, priced with Loom's "
-              "table (Gemini 4 Argon at list $4/$20 per MTok, cached input 95% off) — "
-              "includes trials the timeout killed. Terminus cost: LiteLLM's own estimate, "
-              "which omits Gemini's thinking tokens.", ""]
-    lines += [f"- Excluded `{t}`: {why}" for t, why in BROKEN_TASKS.items()]
-    lines += ["", "## Per task", ""]
+                     f"${cost:.2f} | {med:.1f} min | {med_won} |")
+    lines += ["", *cost_note]
+    lines += ["", "### Per task", ""]
     configs = list(rows)
     lines.append("| Task | Difficulty | " + " | ".join(configs) + " |")
     lines.append("|---|---|" + "---|" * len(configs))
@@ -427,6 +426,33 @@ def cmd_report(_args) -> int:
             mins = f" {r['seconds'] / 60:.0f}m" if r["seconds"] else ""
             cells.append(f"{mark}{mins}{note}")
         lines.append(f"| {task} | {meta.get(task, {}).get('difficulty', '')} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def cmd_report(_args) -> int:
+    rows = collect()
+    meta = _tasks_meta()
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    (RESULTS / "results.json").write_text(json.dumps(rows, indent=2, default=str))
+    cloud = {c: t for c, t in rows.items() if not _is_local_config(c)}
+    local = {c: t for c, t in rows.items() if _is_local_config(c)}
+    lines = [f"# {BENCHES[BENCH]['title']} — Loom vs reference harnesses ({date.today()})", ""]
+    if cloud:
+        lines += _tables(cloud, meta, cost_note=[
+            "Loom cost: every cloud call in the trial's usage log, priced with Loom's "
+            "table (Gemini 4 Argon at list $4/$20 per MTok, cached input 95% off) — "
+            "includes trials the timeout killed. Terminus cost: LiteLLM's own estimate, "
+            "which omits Gemini's thinking tokens.", "",
+            *[f"- Excluded `{t}`: {why}" for t, why in BROKEN_TASKS.items()],
+        ])
+    if local:
+        lines += ["", f"## Local only: every harness on {SPLASH_MODEL} (Splash)", "",
+                  "One local model on this Mac behind every harness, the same 256K context "
+                  "each, run at the same time against the same server (so under the same "
+                  "load). Tasks: `--tasks local` — all easy tasks plus a seeded sample of "
+                  "medium ones a local model can finish inside the official timeout. "
+                  "One trial per task, so a single task's result is noisy; read the totals.", ""]
+        lines += _tables(local, meta, cost_note=["Nothing here is billed: every call ran on the local model."])
     lines += ["", "## Published numbers, same models", "",
               "| Harness | Model | Benchmark | Score | Source type |", "|---|---|---|---|---|"]
     for h, m, b, s, t in PUBLISHED:

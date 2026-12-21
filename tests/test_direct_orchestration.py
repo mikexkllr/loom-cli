@@ -196,3 +196,26 @@ def test_only_a_read_loom_widened_is_capped():
     assert mw.wrap_tool_call(asked, lambda r: big).content == big.content
     default = Req(tool_call={"name": "read_file", "args": {"file_path": "/a"}, "id": "1"})
     assert "Read stopped at 50 KB" in mw.wrap_tool_call(default, lambda r: big).content
+
+
+def test_status_and_cost_name_the_orchestration_design():
+    from types import SimpleNamespace
+
+    from loom.ui import slash
+
+    def session(direct, setting="auto", airgap=False, built=True, orchestrator="ollama/qwen3:14b"):
+        return SimpleNamespace(
+            bundle=SimpleNamespace(direct=direct) if built else None,
+            settings=SimpleNamespace(models=LoomConfig(orchestrator=orchestrator, orchestration=setting)),
+            airgap=airgap,
+        )
+
+    assert slash._orchestration_note(session(True)).startswith("direct") and "auto: local" in slash._orchestration_note(session(True))
+    assert "auto: cloud" in slash._orchestration_note(session(False))
+    assert "auto" not in slash._orchestration_note(session(False, setting="delegate"))
+    assert "auto: cloud" not in slash._orchestration_note(session(False, airgap=True))
+    # Before the first turn builds anything, /status predicts from the config.
+    assert slash._orchestration_note(session(None, built=False)).startswith("direct")
+    assert slash._orchestration_note(session(None, built=False, orchestrator="claude-sonnet-5")).startswith("delegate")
+    assert slash._orchestration_note(session(None, built=False, airgap=True)).startswith("delegate")
+    assert "reads and edits itself" in slash._direct_reads_note(session(True))

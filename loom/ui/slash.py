@@ -886,6 +886,7 @@ def _status(session: "Session", args: str) -> bool:
                     else Text("no local models — every role is billed", style="loom.warn"),
                 ),
                 ("mode", render.join(console, modes or ["default"], style="loom.text")),
+                ("orchestration", Text(_orchestration_note(session), style="loom.text")),
                 ("permissions", Text(session.settings.permissions.default_mode, style="loom.text")),
                 ("mcp", Text(mcp_line, style="loom.text")),
                 ("memory", Text(str(session.memory_path() or "none — /init writes one"), style="loom.text")),
@@ -1242,11 +1243,32 @@ def _cost(session: "Session", args: str) -> bool:
     return True
 
 
+def _orchestration_note(session: "Session") -> str:
+    """Which design the orchestrator runs, and why, for /status."""
+    bundle = session.bundle
+    models = session.settings.models
+    setting = models.orchestration
+    if bundle is not None:
+        direct = bool(getattr(bundle, "direct", False))
+    else:  # not built yet: what build_orchestrator will decide
+        direct = not session.airgap and models.orchestrates_directly(models.orchestrator)
+    if direct:
+        return "direct — the orchestrator holds the tools and delegates for isolation" + (
+            " (auto: local orchestrator)" if setting == "auto" else ""
+        )
+    return "delegate — the orchestrator routes, subagents hold the tools" + (
+        " (auto: cloud orchestrator)" if setting == "auto" and not session.airgap else ""
+    )
+
+
 def _direct_reads_note(session: "Session") -> str:
     """How often the orchestrator read a file itself, as a bare fragment both
     callers frame themselves. Each of those reads came back with the reminder to
     hand larger investigation to explorer (see DelegationReminder); a count that
-    climbs turn after turn means the reminder is not landing."""
+    climbs turn after turn means the reminder is not landing. A direct
+    orchestrator reads by design, and gets no reminder to count."""
+    if session.bundle is not None and getattr(session.bundle, "direct", False):
+        return "direct orchestration: the orchestrator reads and edits itself"
     reminder = getattr(session.bundle, "delegation_reminder", None) if session.bundle else None
     reads = getattr(reminder, "reminded_count", 0) or 0
     if not reads:
