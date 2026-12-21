@@ -377,7 +377,7 @@ def _general_purpose_stand_in(config: LoomConfig) -> str | None:
 
 
 def apply_cloud_fallback(config: LoomConfig, pool: "LocalPool | None" = None) -> RolePlan:
-    """Resolve local roles Ollama can't serve — another local model first.
+    """Resolve local roles no local backend can serve — another local model first.
 
     A role whose exact tag isn't pulled used to go straight to the billed
     ``cloud_fallback``, even on a machine with other local models loaded and
@@ -392,20 +392,39 @@ def apply_cloud_fallback(config: LoomConfig, pool: "LocalPool | None" = None) ->
     return plan_local_roles(config, pool or build_pool(config))
 
 
-def _require_ollama(config: LoomConfig, mode: str, pool: "LocalPool | None" = None) -> None:
+def _require_local(config: LoomConfig, mode: str, pool: "LocalPool | None" = None) -> None:
     """local-only / airgap cannot fall back to the cloud — fail fast instead
-    of dying mid-run with connection errors."""
-    from loom.core import ollama
-    from loom.core.local_pool import build_pool
+    of dying mid-run with connection errors.
 
-    local_models = [m for m in config.all_models().values() if config.is_local(m)]
-    if not local_models:
+    Satisfied when any backend the config routes to answers: a role whose own
+    backend is down is then stood up on a served local model by the planner,
+    which never reaches for the cloud in these modes.
+    """
+    from loom.core import ollama, splash
+    from loom.core.local_pool import build_pool
+    from loom.core.model_router import resolve
+
+    backends = {resolve(m).provider for m in config.all_models().values() if config.is_local(m)}
+    if not backends:
         return
-    if not (pool or build_pool(config)).running:
-        raise RuntimeError(
-            f"{mode} mode needs local models, but the Ollama daemon isn't reachable "
-            f"at {config.ollama_endpoint}. {ollama.INSTALL_HINT}"
+    pool = pool or build_pool(config)
+    if ("ollama" in backends and pool.running) or ("splash" in backends and pool.splash_running):
+        return
+    reasons = []
+    if "ollama" in backends:
+        reasons.append(f"the Ollama daemon isn't reachable at {config.ollama_endpoint}. {ollama.INSTALL_HINT}")
+    if "splash" in backends:
+        model = next(
+            resolve(m).name for m in config.all_models().values() if resolve(m).provider == "splash"
         )
+        reasons.append(
+            f"no Splash server answers at {config.splash_endpoint} — "
+            f"{splash.serve_hint(model, config.splash_endpoint)}."
+        )
+    raise RuntimeError(f"{mode} mode needs local models, but " + " And ".join(reasons))
+
+
+_require_ollama = _require_local  # the name it had before Splash
 
 
 def _build_backend(cwd: str) -> tuple[Any, list[tuple[str, Any]]]:
@@ -566,8 +585,8 @@ def build_orchestrator(
         # an unbuildable escalation model makes the guard fall through to local.
         config = config.model_copy(update={"escalation_model": ""})
 
-    # ----- Ollama availability -----
-    # One probe of the daemon feeds all three local-first decisions below:
+    # ----- local backend availability (Ollama, Splash) -----
+    # One probe per backend feeds all three local-first decisions below:
     # what each model's real context window is, which roles need standing in
     # for, and what the prompt-size guards can escalate to without going cloud.
     from loom.core.local_pool import (
@@ -578,14 +597,14 @@ def build_orchestrator(
     )
 
     pool = build_pool(config)
-    # Ask Ollama for real context lengths before anything reads a window: the
+    # Ask the backends for real context lengths before anything reads a window: the
     # ladder, the fallback planner, the num_ctx we hand ChatOllama, and every
     # subagent's summarization trigger all depend on them, and a blind 32K guess
     # sends work to the cloud that the model could have held.
     config = detect_context_windows(config, pool)
 
     if local_only or airgap:
-        _require_ollama(config, "local-only" if local_only else "airgap", pool)
+        _require_local(config, "local-only" if local_only else "airgap", pool)
         # Cloud is off the table here, but a missing tag can still be covered
         # by another local model rather than failing the role outright.
         role_plan = plan_local_roles(config, pool, allow_cloud=False)

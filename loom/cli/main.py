@@ -721,6 +721,19 @@ def models_pull(
         from loom.core.model_router import resolve
 
         resolved = resolve(model)
+        if resolved.provider == "splash":
+            from loom.core import splash
+
+            # Splash has no pull: its server downloads the model (and its
+            # draft) on first start. Sending the id to Ollama would fail with a
+            # manifest error that explains nothing.
+            render.note(
+                console,
+                f"Splash models aren't pulled — {splash.serve_hint(resolved.name, config.splash_endpoint)}, "
+                "which downloads it on first start",
+                kind="tip",
+            )
+            return
         model = resolved.name if resolved.is_local else model
     targets = [model] if model else ollama.missing_models(config)
     if not targets:

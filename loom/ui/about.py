@@ -11,16 +11,20 @@ It runs on the same warm→cool axis as the rest of the UI: threads start at
 the local colour on the left and end at the cloud colour on the right, so
 even the splash screen says what Loom is about.
 
+The same weave, shorter, is the splash screen every interactive session opens
+with (:func:`splash`) — on by default, ``ui.splash_screen: false`` to drop it.
+
 Everything is degradable. No terminal (a pipe, CI, a captured buffer) means
 no animation at all — just the card. No UTF-8 means ASCII thread glyphs. No
-colour (``mono``, ``NO_COLOR``) means the structure carries it alone. And
-Ctrl+C at any point skips straight to the card, which is the part with the
-information in it.
+colour (``mono``, ``NO_COLOR``) means the structure carries it alone. And any
+key (or Ctrl+C) at any point skips straight to what comes after it.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
+import sys
 import time
 
 from rich.console import Console
@@ -39,6 +43,12 @@ FPS = 24
 HOLD = 0.45  # seconds on the finished cloth before the card
 MIN_WIDTH = 24
 MIN_HEIGHT = 10
+
+# The splash screen at startup: the whole weave in a little over a second.
+# Every interactive start pays it, so it is half of /about's, and any key cuts
+# it short.
+SPLASH_DURATION = 1.1
+SPLASH_HOLD = 0.3
 
 TAGLINE = "hybrid local/cloud agent fleet"
 
@@ -237,13 +247,88 @@ def can_animate(console: Console) -> bool:
     return width >= MIN_WIDTH and height >= MIN_HEIGHT
 
 
-def animate(console: Console, *, version: str, duration: float = DURATION, fps: int = FPS) -> bool:
+def _sleep(seconds: float) -> bool:
+    time.sleep(max(seconds, 0.0))
+    return False
+
+
+@contextlib.contextmanager
+def _keypress():
+    """Yield ``wait(seconds) -> bool``: sleep, but wake on a keypress and say so.
+
+    While it is open the terminal is in cbreak mode without echo, so a key
+    pressed to skip neither waits for Enter nor gets printed over the weave —
+    and it is consumed, so it doesn't turn up in the prompt that follows.
+    Ctrl+C still raises (cbreak keeps signals). Anything that isn't an
+    interactive POSIX or Windows console just sleeps.
+    """
+    try:
+        fd = sys.stdin.fileno()
+        interactive = os.isatty(fd)
+    except (AttributeError, OSError, ValueError):
+        interactive = False
+    if not interactive:
+        yield _sleep
+        return
+
+    if os.name == "nt":
+        import msvcrt
+
+        def wait_nt(seconds: float) -> bool:
+            deadline = time.monotonic() + seconds
+            while True:
+                if msvcrt.kbhit():
+                    while msvcrt.kbhit():
+                        msvcrt.getwch()
+                    return True
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return False
+                time.sleep(min(left, 0.01))
+
+        yield wait_nt
+        return
+
+    import select
+    import termios
+    import tty
+
+    try:
+        saved = termios.tcgetattr(fd)
+        tty.setcbreak(fd)
+    except (termios.error, OSError):
+        yield _sleep
+        return
+
+    def wait(seconds: float) -> bool:
+        ready, _, _ = select.select([fd], [], [], max(seconds, 0.0))
+        if not ready:
+            return False
+        with contextlib.suppress(OSError):
+            os.read(fd, 1024)  # the key, and the rest of an escape sequence
+        return True
+
+    try:
+        yield wait
+    finally:
+        with contextlib.suppress(termios.error, OSError):
+            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
+def animate(
+    console: Console,
+    *,
+    version: str,
+    duration: float = DURATION,
+    fps: int = FPS,
+    hold: float = HOLD,
+) -> bool:
     """Weave the screen. Returns True if it actually played.
 
     Runs in the alternate screen buffer, so the transcript underneath is
     untouched — the REPL scrollback is exactly where it was when the card
-    prints. Never raises: a splash screen that breaks ``/about`` would be a
-    poor trade.
+    prints. Any key skips the rest. Never raises: a splash screen that breaks
+    ``/about`` — or Loom's startup — would be a poor trade.
     """
     if not can_animate(console):
         return False
@@ -257,16 +342,28 @@ def animate(console: Console, *, version: str, duration: float = DURATION, fps: 
         # prints each frame where the cursor happens to be, so the frames
         # scroll past each other instead of repainting in place. Live is what
         # homes the cursor between them.
-        with Live(console=console, screen=True, auto_refresh=False, transient=False) as live:
+        with _keypress() as wait, Live(console=console, screen=True, auto_refresh=False, transient=False) as live:
             for still in frames(console, width=width, height=height, version=version, count=count):
                 live.update(still, refresh=True)
-                time.sleep(delay)
-            time.sleep(HOLD)
+                if wait(delay):
+                    break  # a key skips the rest — the card still follows
+            else:
+                wait(hold)
     except KeyboardInterrupt:
         return True  # skipped on purpose — the card still follows
     except Exception:
         return False
     return True
+
+
+def splash(console: Console, *, version: str) -> bool:
+    """The startup splash screen: the weave, quickly, then out of the way.
+
+    Same animation and same guarantees as ``/about``'s — nothing off a
+    terminal, ``LOOM_NO_ANIM`` opts out, any key skips — at half the length,
+    because every session pays it.
+    """
+    return animate(console, version=version, duration=SPLASH_DURATION, hold=SPLASH_HOLD)
 
 
 def card(console: Console, *, cwd: str | None = None):

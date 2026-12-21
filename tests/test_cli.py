@@ -102,7 +102,7 @@ def test_doctor_downgrades_ollama_when_nothing_runs_locally(tmp_path, monkeypatc
     # A stopped daemon is a non-event with no local roles, but a real failure
     # the moment one subagent needs it.
     all_cloud = _doctor_on(tmp_path, monkeypatch, _all_cloud())
-    assert "no local roles configured" in all_cloud
+    assert "no Ollama roles configured" in all_cloud
 
     one_local = _all_cloud() | {"subagents": dict.fromkeys(_SUBAGENTS, "go:glm-5") | {"explorer": "ollama/qwen3.5:2b"}}
     assert "not reachable" in _doctor_on(tmp_path, monkeypatch, one_local)

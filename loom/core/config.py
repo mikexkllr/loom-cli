@@ -30,6 +30,10 @@ USER_CONFIG_PATH = USER_CONFIG_DIR / "config.yaml"
 # Schema
 # ----------------------------------------------------------------------------
 
+# Model-string prefixes of the backends that run on this machine. Free, and
+# private: nothing they are given leaves the box.
+LOCAL_PREFIXES = ("ollama/", "ollama:", "splash/", "splash:")
+
 
 class LoomConfig(BaseModel):
     """Validated Loom configuration."""
@@ -38,10 +42,14 @@ class LoomConfig(BaseModel):
     subagents: dict[str, str] = Field(default_factory=dict)
     advisor: str = "claude-opus-4-8"
     ollama_endpoint: str = "http://localhost:11434"
+    # Where a Splash server (Apple silicon, ``splash serve``) listens. Only
+    # contacted when a role is configured with a ``splash/`` model.
+    splash_endpoint: str = "http://127.0.0.1:8000"
 
     escalation_model: str = "claude-sonnet-5"
-    # When Ollama is unavailable (daemon down / model not pulled), local roles
-    # temporarily run on this cheap cloud model instead of failing mid-run.
+    # When no local backend can serve a role (Ollama or Splash down, model not
+    # pulled or not served), it temporarily runs on this cheap cloud model
+    # instead of failing mid-run.
     cloud_fallback: str = "claude-haiku-4-5"
     context_windows: dict[str, int] = Field(default_factory=dict)
     # Ceiling for context windows auto-detected from Ollama (models routinely
@@ -113,13 +121,13 @@ class LoomConfig(BaseModel):
     # ----- helpers -----
 
     def is_local(self, model: str) -> bool:
-        """True if ``model`` is served by Ollama (local).
+        """True if ``model`` runs on this machine — Ollama or Splash.
 
         Case-insensitive on the prefix, like :func:`loom.core.model_router.resolve`:
         ``Ollama/qwen3:4b`` built a local model there while reading as cloud
         here, which billed it and skipped the prompt-size guard.
         """
-        return (model or "").strip().lower().startswith(("ollama/", "ollama:"))
+        return (model or "").strip().lower().startswith(LOCAL_PREFIXES)
 
     def model_for(self, role: str, inherit: str = "general-purpose") -> str:
         """Resolve a subagent role to a model string.

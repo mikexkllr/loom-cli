@@ -104,6 +104,9 @@ class UISettings(BaseModel):
     show_fleet_panel: bool = True
     prompt_symbol: str = ""  # empty = the theme's own caret
     banner: bool = True
+    # The loom weaving itself for a second before the welcome card (any key
+    # skips it). Only ever on a terminal; LOOM_NO_ANIM=1 also turns it off.
+    splash_screen: bool = True
     # Rail-prefixed transcript (the weave). Off renders flat bullet lines,
     # which is what you want when piping a session into a file.
     weave: bool = True

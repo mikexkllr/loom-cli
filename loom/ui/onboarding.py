@@ -170,19 +170,21 @@ def default_role_plan(
     cloud_provider: prov.ProviderInfo | None,
     tier_models: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """The "quick setup" assignment: one local tag for local-leaning roles,
+    """The "quick setup" assignment: one local model for local-leaning roles,
     one cloud provider (tiered per role) for cloud-leaning roles — mirrors
     the shape of ``loom/config/default_config.yaml``. ``cloud_provider=None``
     means local-only: every role gets ``local_tag``. ``tier_models`` lets the
     caller override a tier's model id (e.g. from the catalog picker) instead
-    of the provider's built-in ``main``/``flagship``/``light`` default."""
-    ollama = prov.get("ollama")
+    of the provider's built-in ``main``/``flagship``/``light`` default.
+    ``local_tag`` is a bare Ollama tag or a full local model string
+    (``splash/...``, ``ollama/...``)."""
+    local_model = _as_local_model(local_tag)
     plan: dict[str, str] = {}
     for role in _DEFAULT_LOCAL_ROLES:
-        plan[role] = ollama.model_string(local_tag)
+        plan[role] = local_model
     for role in _DEFAULT_CLOUD_ROLES:
         if cloud_provider is None:
-            plan[role] = ollama.model_string(local_tag)
+            plan[role] = local_model
         else:
             tier = _ROLE_TIER[role]
             model_id = (tier_models or {}).get(tier) or cloud_provider.model_for_tier(tier)
@@ -193,6 +195,14 @@ def default_role_plan(
         # down every local role fails on a credential the user never set.
         plan[FALLBACK_KEY] = cloud_provider.model_string(cloud_provider.model_for_tier("light"))
     return plan
+
+
+def _as_local_model(tag: str) -> str:
+    """A full local model string: kept as-is when it already names its
+    backend, otherwise a bare tag is an Ollama tag."""
+    from loom.core.model_router import resolve
+
+    return tag if resolve(tag).is_local else prov.get("ollama").model_string(tag)
 
 
 def needs_onboarding(root: str | Path = ".") -> bool:
@@ -345,6 +355,107 @@ def _print_hardware_and_local_recs(
         table.add_row(Text(str(len(options)), style="loom.warp"), Text(m.tag, style="loom.text"), detail)
     console.print(table)
     return options
+
+
+def _apple_silicon() -> bool:
+    import platform
+    import sys
+
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
+def prompt_local(console: Console, hw: rec.Hardware, config: "cfg.LoomConfig | None" = None) -> str:
+    """Pick a local model on either backend; returns a full model string.
+
+    Splash is offered first wherever it can run and is installed: on the
+    models it supports it decodes several times faster than Ollama on the same
+    Mac, and every local role is waiting on exactly that. Everywhere else
+    Ollama is the only question, so it isn't asked as one.
+    """
+    from loom.core import splash
+
+    if config is None:
+        config = cfg.LoomConfig()
+    if _apple_silicon():
+        st = splash.status(config)
+        if st.installed or st.running:
+            backend = Prompt.ask(
+                "  local backend — splash (faster on this Mac) or ollama (more models)?",
+                choices=["splash", "ollama"],
+                default="splash",
+                console=console,
+            )
+            if backend == "splash":
+                return prompt_splash_model(console, config, st)
+        else:
+            render.note(
+                console,
+                f"on an M3 or newer, Splash runs these models several times faster — "
+                f"`brew install incoai/tap/splash`, then /setup ({splash.DOCS_URL})",
+                kind="tip",
+            )
+    return prov.get("ollama").model_string(prompt_local_model(console, hw, config))
+
+
+def prompt_splash_model(console: Console, config: "cfg.LoomConfig", st=None) -> str:
+    """Pick the model a Splash server serves; returns ``splash/<id>``.
+
+    One server serves one model, so a running server's model is the obvious
+    answer. Otherwise: pick from the families Splash ships drafts for, and
+    offer to start the server, which downloads the model on first start.
+    """
+    from loom.core import splash
+
+    st = st or splash.status(config)
+    if st.running and st.models:
+        serving = st.models[0]
+        window = st.context.get(serving)
+        render.note(
+            console,
+            f"Splash is serving {serving}" + (f" {ink(console).dot} {window // 1024}K context" if window else ""),
+            kind="good",
+        )
+        if render.confirm(console, "  use it?", default=True):
+            return f"splash/{serving}"
+
+    console.print()
+    options = [m.model_id for m in splash.RECOMMENDED]
+    render.choices(
+        console,
+        [
+            (str(i), m.model_id, m.label + ("  ·  downloaded" if splash.is_downloaded(m.model_id) else ""))
+            for i, m in enumerate(splash.RECOMMENDED, 1)
+        ],
+    )
+    default = next((str(i) for i, m in enumerate(options, 1) if splash.is_downloaded(m)), "2")
+    choice = Prompt.ask("  number, or type any OWNER/REPO[:VARIANT]", default=default, console=console)
+    if choice.isdigit() and 1 <= int(choice) <= len(options):
+        model_id = options[int(choice) - 1]
+    else:
+        model_id = choice.strip() or options[1]
+
+    if st.running and not splash.is_served(model_id, st.models):
+        render.note(
+            console,
+            f"Splash serves one model at a time — stop the running server, then "
+            f"`{' '.join(splash.serve_command(model_id, st.endpoint))}`",
+            kind="warn",
+        )
+    elif not st.running and st.installed:
+        if render.confirm(console, "  start the Splash server with it now?", default=True):
+            with render.Working(console, f"starting Splash ({model_id})"):
+                ready = splash.serve(model_id, config.splash_endpoint)
+            if ready:
+                render.note(console, f"Splash ready at {config.splash_endpoint}", kind="good")
+            else:
+                render.note(
+                    console,
+                    f"still starting — a first start downloads the model; follow {splash.log_path()}",
+                    kind="warn",
+                )
+        else:
+            render.note(console, splash.serve_hint(model_id, config.splash_endpoint), kind="tip")
+    return f"splash/{model_id}"
 
 
 def prompt_local_model(console: Console, hw: rec.Hardware, config: "cfg.LoomConfig | None" = None) -> str:
@@ -534,8 +645,7 @@ def _configure_one_role(
     render.rule(console, role)
     kind = Prompt.ask("  local or cloud?", choices=["local", "cloud"], default="cloud", console=console)
     if kind == "local":
-        tag = prompt_local_model(console, hw, config)
-        return prov.get("ollama").model_string(tag), {}
+        return prompt_local(console, hw, config), {}
     provider = prompt_provider(
         console,
         prov.cloud_providers(),
@@ -726,10 +836,16 @@ def _verify_and_repair(
         # A local role whose only problem is that Ollama isn't running has
         # nothing to re-pick — offering a model list there is busywork that
         # can't fix anything. Say what's wrong and move on.
-        if any(check.state == "offline" for _, check in failures):
+        offline = [check.model for _, check in failures if check.state == "offline"]
+        if offline:
+            backends = []
+            if any(not m.lower().startswith(("splash/", "splash:")) for m in offline):
+                backends.append("the Ollama daemon")
+            if any(m.lower().startswith(("splash/", "splash:")) for m in offline):
+                backends.append("the Splash server ([loom.warp]/splash serve[/loom.warp])")
             render.note(
                 console,
-                "start the Ollama daemon and run [loom.warp]/doctor probe[/loom.warp] — "
+                f"start {' and '.join(backends)} and run [loom.warp]/doctor probe[/loom.warp] — "
                 "the local roles are configured, they just have nowhere to run yet",
                 kind="warn",
             )
@@ -789,6 +905,8 @@ def _repick_role(
     render.rule(console, role)
     if settings.models.is_local(current) or not current:
         render.note(console, "picking another local model", kind="tip")
+        if current.lower().startswith(("splash/", "splash:")):
+            return prompt_splash_model(console, settings.models)
         return prov.get("ollama").model_string(prompt_local_model(console, hw, settings.models))
 
     provider = _provider_of(current)
@@ -914,7 +1032,7 @@ def run(
         # the moment `reviewer` moved from cloud to local, and then the wizard
         # was telling people the opposite of what it was about to do.
         render.note(console, ", ".join(_DEFAULT_LOCAL_ROLES))
-        local_tag = prompt_local_model(console, hw, models_config)
+        local_tag = prompt_local(console, hw, models_config)
         console.print()
         render.rule(console, "cloud provider")
         render.note(console, ", ".join(_DEFAULT_CLOUD_ROLES))

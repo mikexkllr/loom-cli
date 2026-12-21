@@ -95,11 +95,12 @@ def is_served(tag: str, available: list[str] | set[str]) -> bool:
 
 
 def required_local_models(config: LoomConfig) -> list[str]:
-    """Distinct Ollama model tags Loom needs, derived from config."""
+    """Distinct Ollama model tags Loom needs, derived from config. Splash
+    models are not among them: Splash downloads its own on ``splash serve``."""
     tags: list[str] = []
     for model in config.all_models().values():
         rm = resolve(model)
-        if rm.is_local and rm.name not in tags:
+        if rm.is_ollama and rm.name not in tags:
             tags.append(rm.name)
     return tags
 

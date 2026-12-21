@@ -50,7 +50,9 @@ class ProviderInfo:
     def model_string(self, model_id: str) -> str:
         """Build a config model string ``model_router.resolve()`` understands."""
         if self.kind == "local":
-            return f"ollama/{model_id}"
+            # "/" for local backends: a Splash id is OWNER/REPO:VARIANT, and
+            # an Ollama tag carries its own ":".
+            return f"{self.prefix}/{model_id}"
         return f"{self.prefix}:{model_id}"
 
     def model_for_tier(self, tier: str) -> str:
@@ -78,6 +80,18 @@ PROVIDERS: tuple[ProviderInfo, ...] = (
         main_model="qwen3.5:9b",
         docs_url="https://ollama.com",
         notes="Free, private, runs on your machine. Metal on macOS, CUDA/ROCm on Linux/Windows.",
+    ),
+    ProviderInfo(
+        id="splash",
+        label="Local (Splash)",
+        kind="local",
+        prefix="splash",
+        env_vars=(
+            EnvVar("SPLASH_API_KEY", "Splash server API key (only if started with --api-key)", required=False),
+        ),
+        main_model="unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
+        docs_url="https://github.com/incoai/splash",
+        notes="Free, private, Apple M3+ on macOS 26.4+. Several times Ollama's decode speed on the models it supports.",
     ),
     ProviderInfo(
         id="anthropic",
@@ -230,7 +244,7 @@ _ALSO_ACCEPTS = {
 
 def routed_providers(models) -> list[str]:
     """Registry ids of the cloud providers ``models`` route to, first-seen
-    order, de-duplicated. Local (Ollama) models are skipped.
+    order, de-duplicated. Local (Ollama, Splash) models are skipped.
 
     ``models`` is an iterable of config model strings.
     """
@@ -296,7 +310,7 @@ _EXTRA_MODULE = {
 def credential_keys(provider_id: str) -> tuple[str, ...]:
     """Env var names that authenticate ``provider_id``, preferred first.
 
-    Empty when the provider needs no key (Ollama, Vertex's ADC) — callers
+    Empty when the provider needs no key (Ollama, Splash, Vertex's ADC) — callers
     treat that as "nothing to check", not as "missing".
     """
     try:

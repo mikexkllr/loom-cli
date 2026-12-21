@@ -4,6 +4,31 @@
 
 ### Added
 
+- **Splash as a second local backend, on Apple silicon.** A role set to
+  `splash/<model id>` (e.g. `splash/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M`) runs
+  on a [Splash](https://github.com/incoai/splash) server — Inco AI's engine for
+  M3+ Macs, several times Ollama's decode speed on the models it supports —
+  through its OpenAI-compatible API at `splash_endpoint`
+  (`http://127.0.0.1:8000`). It is local everywhere Loom decides that: free in
+  receipts (its calls report `ls_provider: splash`, so a server answering with
+  the real id for an alias still isn't billed), allowed in `--local-only` and
+  `--airgap`, its context window read from the server's `/v1/models` (capped
+  only by an explicit `max_local_context`), and covered by the local-first
+  fallback when the server is down or serving another model. The setup wizard
+  asks "splash or ollama?" on a Mac with Splash installed and can start the
+  server; `/splash` reports what it serves, `/splash serve [model]` starts it,
+  `/doctor` and `loom doctor --probe` check it, and `loom models pull` explains
+  that Splash downloads on `splash serve` instead of sending the id to Ollama.
+  Verified end to end against a live Splash server: a `--local-only` fix-and-test
+  task ran 14 model calls, all local, all counted.
+
+- **A splash screen.** Every interactive session opens with the loom weaving
+  itself — the `/about` animation at half length, about a second. Any key skips
+  it (and is swallowed, not typed into the prompt); it only plays on a
+  terminal; `ui.splash_screen: false` or `LOOM_NO_ANIM=1` turns it off, and
+  `ui.banner: false` drops it with the card. `/about`'s weave can now be
+  skipped with any key too.
+
 - **Terminal-Bench 2.1 evals replace the toy suite.** `evals/loom_agent.py` is a
   Harbor adapter that installs this checkout into each task container (the way
   the leaderboards run Claude Code, Codex CLI and Gemini CLI); `evals/tbench.py`

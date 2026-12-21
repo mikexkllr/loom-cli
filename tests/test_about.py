@@ -198,3 +198,115 @@ def test_slash_about_is_registered_and_renders(tmp_path, capsys):
     from loom import __version__
 
     assert __version__ in out and "about" in out
+
+
+# ------------------------------------------------------------- splash screen
+
+
+def test_the_splash_screen_is_the_weave_at_half_length(monkeypatch):
+    calls = []
+    monkeypatch.setattr(about, "animate", lambda console, **kw: calls.append(kw) or True)
+    assert about.splash(_console(), version="1.0.0") is True
+    assert calls == [{"version": "1.0.0", "duration": about.SPLASH_DURATION, "hold": about.SPLASH_HOLD}]
+    assert about.SPLASH_DURATION + about.SPLASH_HOLD < about.DURATION
+
+
+def test_the_splash_screen_never_plays_into_a_pipe():
+    assert about.splash(_console(), version="1.0.0") is False
+
+
+def _watched(monkeypatch, console):
+    from rich.console import ConsoleDimensions
+
+    monkeypatch.setattr(type(console), "is_terminal", property(lambda self: True))
+    size = ConsoleDimensions(60, 16)
+    monkeypatch.setattr(type(console), "size", property(lambda self: size))
+
+
+def test_any_key_skips_the_rest_of_the_weave(monkeypatch):
+    import contextlib
+
+    console = _console()
+    _watched(monkeypatch, console)
+    waits = []
+
+    @contextlib.contextmanager
+    def pressed_on_third_frame():
+        def wait(seconds):
+            waits.append(seconds)
+            return len(waits) == 3
+
+        yield wait
+
+    monkeypatch.setattr(about, "_keypress", pressed_on_third_frame)
+    with console.capture():
+        assert about.animate(console, version="1.0.0", duration=1.0, fps=24) is True
+    assert len(waits) == 3, "frames kept coming after the key"
+
+
+def test_without_a_key_it_runs_every_frame_then_holds(monkeypatch):
+    import contextlib
+
+    console = _console()
+    _watched(monkeypatch, console)
+    waits = []
+
+    @contextlib.contextmanager
+    def never_pressed():
+        yield lambda seconds: waits.append(seconds) or False
+
+    monkeypatch.setattr(about, "_keypress", never_pressed)
+    with console.capture():
+        about.animate(console, version="1.0.0", duration=1.0, fps=24, hold=0.3)
+    assert len(waits) == 24 + 1
+    assert waits[-1] == 0.3
+
+
+def test_off_a_terminal_the_key_watcher_just_sleeps(monkeypatch):
+    """pytest's stdin is no tty: the watcher must not touch termios there."""
+    slept = []
+    monkeypatch.setattr(about.time, "sleep", lambda s: slept.append(s))
+    with about._keypress() as wait:
+        assert wait(0.05) is False
+    assert slept == [0.05]
+
+
+def _session(tmp_path, **ui):
+    pytest.importorskip("langchain_core")
+    from loom.core import settings as st
+    from loom.ui.repl import Session
+
+    settings = st.load_settings(tmp_path)
+    settings = settings.model_copy(update={"ui": settings.ui.model_copy(update=ui)})
+    return Session(settings, cwd=str(tmp_path))
+
+
+def test_a_session_opens_with_the_splash_then_the_card(tmp_path, monkeypatch):
+    from loom.ui import repl
+
+    order = []
+    monkeypatch.setattr(about, "splash", lambda console, **kw: order.append("splash"))
+    monkeypatch.setattr(repl, "_banner", lambda session: order.append("card") or "")
+    repl._opening(_session(tmp_path))
+    assert order == ["splash", "card"]
+
+
+def test_the_splash_screen_can_be_switched_off_alone(tmp_path, monkeypatch):
+    from loom.ui import repl
+
+    order = []
+    monkeypatch.setattr(about, "splash", lambda console, **kw: order.append("splash"))
+    monkeypatch.setattr(repl, "_banner", lambda session: order.append("card") or "")
+    repl._opening(_session(tmp_path, splash_screen=False))
+    assert order == ["card"]
+
+
+def test_a_quiet_start_has_no_splash_either(tmp_path, monkeypatch):
+    """`ui.banner: false` means start quietly; a full-screen animation isn't."""
+    from loom.ui import repl
+
+    order = []
+    monkeypatch.setattr(about, "splash", lambda console, **kw: order.append("splash"))
+    monkeypatch.setattr(repl, "_banner", lambda session: order.append("card") or "")
+    repl._opening(_session(tmp_path, banner=False))
+    assert order == []

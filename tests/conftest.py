@@ -77,3 +77,26 @@ def _isolate_project_settings(monkeypatch):
         return real(root)
 
     monkeypatch.setattr(settings_mod, "project_settings_paths", _paths)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_splash: let the test call loom.core.splash.status for real")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_splash(monkeypatch, request):
+    """No test sees this machine's Splash install or server.
+
+    Splash is a real Homebrew binary on a developer's Mac and possibly a real
+    server on port 8000, and whether the setup wizard asks "splash or ollama?"
+    depends on both — so a scripted wizard test passed in CI and desynced on
+    exactly the machines Splash exists for. Tests that are about the status
+    probe itself opt out with ``@pytest.mark.real_splash`` and stub the HTTP.
+    """
+    if request.node.get_closest_marker("real_splash"):
+        return
+    from loom.core import splash
+
+    monkeypatch.setattr(
+        splash, "status", lambda config: splash.SplashStatus(False, False, [], config.splash_endpoint)
+    )

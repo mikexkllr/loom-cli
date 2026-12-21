@@ -270,7 +270,11 @@ def _offer_pull_if_missing(session: "Session", model: str) -> None:
     cfg = session.settings.models
     if not cfg.is_local(model):
         return
-    tag = resolve(model).name
+    rm = resolve(model)
+    if rm.provider == "splash":
+        _note_splash_unserved(session, rm.name)
+        return
+    tag = rm.name
     st = ollama.status(cfg)
     if st.running and ollama.is_served(tag, st.models):
         return
@@ -286,6 +290,27 @@ def _offer_pull_if_missing(session: "Session", model: str) -> None:
             session.console.print(f"[loom.warn]pull failed — this role runs on {cfg.cloud_fallback} (billed) until `{tag}` is pulled.[/loom.warn]")
     else:
         session.console.print(f"[loom.muted]skipped — this role runs on {cfg.cloud_fallback} (billed) until you pull `{tag}`.[/loom.muted]")
+
+
+def _note_splash_unserved(session: "Session", model_id: str) -> None:
+    """A Splash model just assigned: say so now if no server serves it.
+
+    Nothing to pull — `splash serve --model` downloads on first start — but a
+    role pointed at a model the server isn't serving runs on the billed cloud
+    fallback until it is, and that should not be a surprise.
+    """
+    from loom.core import splash
+
+    cfg = session.settings.models
+    st = splash.status(cfg)
+    if st.running and splash.is_served(model_id, st.models):
+        return
+    what = f"Splash is serving {st.models[0]}" if st.running and st.models else f"no Splash server at {st.endpoint}"
+    session.console.print(
+        f"[loom.warn]{escape(what)} — {escape(splash.serve_hint(model_id, st.endpoint))} "
+        f"([loom.warp]/splash serve[/loom.warp] does it); until then this role runs on another "
+        f"local model or {escape(cfg.cloud_fallback)} (billed).[/loom.warn]"
+    )
 
 
 def _model_candidates(session: "Session") -> list[tuple[str, str]]:
@@ -352,7 +377,7 @@ def _model(session: "Session", args: str) -> bool:
             ("escalation", cfg.escalation_model, cfg.is_local(cfg.escalation_model), "oversized local prompts"),
             *(_subagent_row(name) for name in SPECS),
             *((n, m, cfg.is_local(m), "") for n, m in cfg.subagents.items() if n not in SPECS),
-            ("cloud_fallback", cfg.cloud_fallback, cfg.is_local(cfg.cloud_fallback), "when Ollama can't serve a role"),
+            ("cloud_fallback", cfg.cloud_fallback, cfg.is_local(cfg.cloud_fallback), "when no local backend can serve a role"),
         ]
         console.print()
         render.rule(console, "models")
@@ -500,7 +525,71 @@ def _ollama(session: "Session", args: str) -> bool:
     elif required:
         render.note(console, f"all {len(required)} configured model(s) downloaded", kind="good")
     else:
-        render.note(console, "no local models configured — every role runs on the cloud")
+        render.note(console, "no Ollama models configured")
+    return True
+
+
+@command("splash", "Splash status (Apple silicon); `/splash serve [model]` starts the server")
+def _splash(session: "Session", args: str) -> bool:
+    from loom.core import splash
+    from loom.core.model_router import resolve
+
+    console = session.console
+    cfg = session.settings.models
+    wanted = list(
+        dict.fromkeys(resolve(m).name for m in cfg.all_models().values() if m and resolve(m).provider == "splash")
+    )
+    verb, _, rest = args.strip().partition(" ")
+    if verb == "serve":
+        model_id = rest.strip() or (wanted[0] if wanted else "")
+        if not model_id:
+            render.note(console, "usage: [loom.warp]/splash serve <model>[/loom.warp], e.g. "
+                        f"{escape(splash.RECOMMENDED[1].model_id)}", kind="tip")
+            return True
+        if not splash.status(cfg).installed:
+            render.note(console, splash.INSTALL_HINT, kind="bad")
+            return True
+        with render.Working(console, f"starting Splash with {escape(model_id)}"):
+            ready = splash.serve(model_id, cfg.splash_endpoint)
+        if ready:
+            render.note(console, f"Splash ready at {cfg.splash_endpoint}", kind="good")
+            session.rebuild()
+        else:
+            render.note(
+                console,
+                f"not ready yet — a first start downloads the model; follow {splash.log_path()}",
+                kind="warn",
+            )
+        return True
+
+    st = splash.status(cfg)
+    if not st.running:
+        if not st.installed:
+            render.note(console, splash.INSTALL_HINT, kind="bad")
+        else:
+            render.note(console, f"no Splash server at {st.endpoint}", kind="bad")
+            if wanted:
+                render.note(console, escape(splash.serve_hint(wanted[0], st.endpoint)), kind="tip")
+        render.note(console, "[loom.warp]/splash serve [model][/loom.warp] starts it in the background", kind="tip")
+        return True
+    serving = st.models[0] if st.models else "nothing"
+    window = st.context.get(serving)
+    render.note(
+        console,
+        f"serving {escape(serving)} at {st.endpoint}" + (f" {ink(console).dot} {window // 1024}K context" if window else ""),
+        kind="good",
+    )
+    missing = [m for m in wanted if not splash.is_served(m, st.models)]
+    if missing:
+        render.note(console, f"configured but not served: {escape(', '.join(missing))}", kind="warn")
+    elif wanted:
+        render.note(console, f"serves every configured Splash role {ink(console).dot} free, on this Mac", kind="good")
+    else:
+        render.note(
+            console,
+            f"no role uses it yet — [loom.warp]/model <role> splash/{escape(serving)}[/loom.warp] or /setup",
+            kind="tip",
+        )
     return True
 
 

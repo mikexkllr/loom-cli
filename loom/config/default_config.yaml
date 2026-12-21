@@ -6,7 +6,9 @@
 # Model strings use the LiteLLM-style "provider/model" or LangChain-style
 # "provider:model" form. Both are accepted. Local models use the `ollama/`
 # (or `ollama:`) prefix and are served by your local Ollama daemon, which
-# transparently uses Metal on macOS and CUDA on Linux/Windows.
+# transparently uses Metal on macOS and CUDA on Linux/Windows — or, on Apple
+# silicon (M3+), the `splash/` prefix with the exact `splash serve --model` id,
+# e.g. `splash/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M`, served by Splash.
 
 # The strong cloud model that plans, decomposes, and routes. Never touches raw
 # tool output directly — subagents quarantine that.
@@ -31,6 +33,10 @@ advisor: claude-opus-4-8
 
 # Where the local Ollama daemon listens.
 ollama_endpoint: http://localhost:11434
+
+# Where a Splash server listens (`splash serve`, Apple silicon). Only contacted
+# when a role uses a `splash/` model.
+splash_endpoint: http://127.0.0.1:8000
 
 # When a subagent's estimated prompt size approaches its local model's context
 # window, Loom first moves that single call to the roomiest local model your

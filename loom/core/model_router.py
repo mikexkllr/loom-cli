@@ -1,12 +1,14 @@
 """Unified model interface + escalation logic (build step 1).
 
-Loom mixes local Ollama models and several cloud providers behind one resolver.
-Given a config model string (``ollama/qwen3:4b``, ``claude-sonnet-4-6``,
+Loom mixes local models (Ollama, Splash) and several cloud providers behind one
+resolver. Given a config model string (``ollama/qwen3:4b``,
+``splash/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M``, ``claude-sonnet-4-6``,
 ``gpt-4o``, ``gemini-2.5-pro`` ...) :func:`build_model` returns a ready-to-use
 LangChain ``BaseChatModel``.
 
 Local models go through ``langchain-ollama`` (Metal on macOS, CUDA on
-Linux/Windows — no per-platform code needed). Cloud models go through
+Linux/Windows — no per-platform code needed) or, on Apple silicon, a Splash
+server's OpenAI-compatible API (see :mod:`loom.core.splash`). Cloud models go through
 ``init_chat_model`` with an explicit provider so we never depend on fuzzy
 name inference.
 """
@@ -53,16 +55,30 @@ _CLOUD_PROVIDERS = {
 }
 
 
+# Backends that run on this machine: free, and nothing leaves it.
+LOCAL_PROVIDERS = frozenset({"ollama", "splash"})
+# ``ls_provider`` tags LangChain reports for calls to those backends — what
+# usage accounting and the transcript's badges see at call time.
+LOCAL_PROVIDER_TAGS = frozenset({"ollama", "chatollama", "splash"})
+
+
 @dataclass(frozen=True)
 class ResolvedModel:
     """A model string normalized into provider + bare model name."""
 
     raw: str
-    provider: str  # "ollama" | "anthropic" | "openai" | "google_genai"
+    provider: str  # "ollama" | "splash" | "anthropic" | "openai" | "google_genai" | ...
     name: str  # bare model id, e.g. "qwen3:4b" or "claude-sonnet-4-6"
 
     @property
     def is_local(self) -> bool:
+        """Runs on this machine — any local backend."""
+        return self.provider in LOCAL_PROVIDERS
+
+    @property
+    def is_ollama(self) -> bool:
+        """Served by the Ollama daemon specifically: pulls, ``/api/tags``,
+        ``num_ctx`` and the rest of the Ollama-only machinery apply."""
         return self.provider == "ollama"
 
 
@@ -79,8 +95,8 @@ def resolve(model: str) -> ResolvedModel:
         if sep in raw:
             head, tail = raw.split(sep, 1)
             head_l = head.lower()
-            if head_l == "ollama":
-                return ResolvedModel(raw, "ollama", tail)
+            if head_l in LOCAL_PROVIDERS:
+                return ResolvedModel(raw, head_l, tail)
             if head_l in _CLOUD_PROVIDERS:
                 return ResolvedModel(raw, _CLOUD_PROVIDERS[head_l], tail)
             # ":" inside an ollama tag (e.g. "qwen3:4b") is a model tag, not a
@@ -188,13 +204,20 @@ def _build_openai_compatible(provider: str, name: str) -> "BaseChatModel":
 
 
 @functools.lru_cache(maxsize=64)
-def _build_cached(provider: str, name: str, ollama_endpoint: str, num_ctx: int) -> "BaseChatModel":
+def _build_cached(provider: str, name: str, endpoint: str, num_ctx: int) -> "BaseChatModel":
+    """``endpoint`` is the local backend's (Ollama's or Splash's); cloud
+    providers ignore it."""
+    if provider == "splash":
+        from loom.core import splash
+
+        return splash.chat_model(name, endpoint)
+
     if provider == "ollama":
         from langchain_ollama import ChatOllama
 
         return ChatOllama(
             model=name,
-            base_url=ollama_endpoint,
+            base_url=endpoint,
             num_ctx=num_ctx,
             # Deterministic-ish defaults; subagents can override per-call.
             temperature=0.0,
@@ -251,8 +274,11 @@ def build_model(model: str, config: LoomConfig) -> "BaseChatModel":
     if not model or not model.strip():
         raise ValueError("no model configured for this role (empty model string)")
     rm = resolve(model)
-    num_ctx = config.context_window_for(rm.raw) if rm.is_local else 0
-    return _build_cached(rm.provider, rm.name, config.ollama_endpoint, num_ctx)
+    # num_ctx is an Ollama request option; Splash sizes its own context to the
+    # Mac's memory and reports it (see loom.core.local_pool).
+    num_ctx = config.context_window_for(rm.raw) if rm.is_ollama else 0
+    endpoint = config.splash_endpoint if rm.provider == "splash" else config.ollama_endpoint
+    return _build_cached(rm.provider, rm.name, endpoint, num_ctx)
 
 
 # ----------------------------------------------------------------------------

@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from loom.core.config import LoomConfig
-from loom.core.model_router import resolve
+from loom.core.model_router import LOCAL_PROVIDER_TAGS, resolve
 
 try:
     from langchain_core.callbacks import BaseCallbackHandler
@@ -705,8 +705,10 @@ class UsageTracker(BaseCallbackHandler):
            says. Trusting the tag over the config bills free tokens as cloud the
            moment a local model is served by anything that does not identify
            itself as "ollama".
-        2. Otherwise an ``ollama`` provider tag settles it. This covers the model
-           the local-first planner substituted in, which the config never named.
+        2. Otherwise a local provider tag (``ollama``, ``splash``) settles it.
+           This covers the model the local-first planner substituted in, which
+           the config never named, and a Splash server reporting its real model
+           id for a request that named an alias.
         3. Otherwise fall back to the shape of the name. An Ollama tag without a
            colon (``gpt-oss``) is indistinguishable from a cloud name here, which
            is exactly why the config comes first.
@@ -714,10 +716,10 @@ class UsageTracker(BaseCallbackHandler):
         if model_name in self._local_names:
             return True
         provider = (provider or "").lower()
-        if provider in ("ollama", "chatollama"):
+        if provider in LOCAL_PROVIDER_TAGS:
             return True
         if provider:
-            return False  # a named non-Ollama provider is a network provider
+            return False  # a named non-local provider is a network provider
         # Ollama tags look like "qwen3:14b"; cloud names never carry a colon.
         return ":" in model_name and not model_name.startswith("claude")
 

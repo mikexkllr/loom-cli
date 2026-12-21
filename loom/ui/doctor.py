@@ -93,13 +93,16 @@ def checkup(console: Console, settings: Settings, root: str | Path = ".") -> Non
     # or an Anthropic key that no role touches reads as "your setup is broken"
     # when nothing is.
     routed = routed_models(config)
-    has_local_roles = any(model_router.resolve(m).is_local for m in routed)
+    has_ollama_roles = any(model_router.resolve(m).is_ollama for m in routed)
+    splash_ids = list(
+        dict.fromkeys(model_router.resolve(m).name for m in routed if model_router.resolve(m).provider == "splash")
+    )
 
     lines = [row(sys.version_info >= (3, 11), "python", sys.version.split()[0])]
     st = ollama.status(config)
-    if not has_local_roles and not st.running:
-        # All-cloud config: the daemon being down is a non-event.
-        lines.append(row(None, "ollama", "not running — no local roles configured"))
+    if not has_ollama_roles and not st.running:
+        # No role on Ollama: the daemon being down is a non-event.
+        lines.append(row(None, "ollama", "not running — no Ollama roles configured"))
     elif st.running:
         detail = f"running @ {st.endpoint}" + ("" if st.installed else " (remote — no local binary)")
         lines.append(row(True, "ollama", detail))
@@ -139,6 +142,9 @@ def checkup(console: Console, settings: Settings, root: str | Path = ".") -> Non
         )
         lines.append(row(None, "cloud fallback", f"local roles will run on {config.cloud_fallback} (billed)"))
 
+    if splash_ids:
+        lines.extend(_splash_rows(console, config, splash_ids, st))
+
     for provider_id in providers.routed_providers(routed):
         names = providers.credential_keys(provider_id)
         if not names:  # needs no key (e.g. Vertex's ADC, a keyless custom endpoint)
@@ -170,6 +176,37 @@ def checkup(console: Console, settings: Settings, root: str | Path = ".") -> Non
     console.print()
     render.rule(console, "doctor")
     console.print(render.kv(lines, justify="left"))
+
+
+def _splash_rows(console: Console, config, splash_ids: list[str], ollama_status) -> list:
+    """Doctor rows for the Splash server the config routes roles to."""
+    from loom.core import splash
+    from loom.core.local_pool import build_pool, plan_local_roles
+
+    sst = splash.status(config)
+    if not sst.running:
+        hint = splash.serve_hint(splash_ids[0], sst.endpoint) if sst.installed else splash.INSTALL_HINT
+        rows = [_row(console, False, "splash", f"not reachable @ {sst.endpoint} — {hint}")]
+    else:
+        serving = sst.models[0] if sst.models else "nothing"
+        window = sst.context.get(serving)
+        detail = f"serving {serving} @ {sst.endpoint}" + (f" · {window // 1024}K context" if window else "")
+        rows = [_row(console, True, "splash", detail)]
+        missing = [m for m in splash_ids if not splash.is_served(m, sst.models)]
+        if not missing:
+            return rows
+        rows.append(_row(console, False, "splash models", ", ".join(missing) + " not served"))
+    # A role Splash can't serve only costs money if nothing local covers it.
+    plan = plan_local_roles(config, build_pool(config, ollama_status, sst))
+    if plan.cloud:
+        rows.append(
+            _row(console, None, "cloud fallback", f"{', '.join(sorted(plan.cloud))} will run on {config.cloud_fallback} (billed)")
+        )
+    if plan.substituted:
+        rows.append(
+            _row(console, None, "local fallback", f"{', '.join(sorted(plan.substituted))} will run on another local model (free)")
+        )
+    return rows
 
 
 def probe(console: Console, settings: Settings) -> int:

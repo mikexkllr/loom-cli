@@ -56,6 +56,7 @@
     "show_thinking": true,
     "show_fleet_panel": true,
     "prompt_symbol": ">",
-    "banner": true
+    "banner": true,
+    "splash_screen": true
   }
 }

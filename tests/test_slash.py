@@ -430,7 +430,7 @@ def test_doctor_in_the_repl_judges_the_setup_by_its_routing(tmp_path, monkeypatc
     out = capsys.readouterr().out
     assert "anthropic" not in out.lower()
     assert "OpenCode Zen" in out and "OPENCODE_API_KEY set" in out
-    assert "no local roles configured" in out  # a stopped daemon is a non-event here
+    assert "no Ollama roles configured" in out  # a stopped daemon is a non-event here
     assert "not reachable" not in out
 
 

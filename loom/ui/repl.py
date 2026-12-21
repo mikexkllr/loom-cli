@@ -979,7 +979,7 @@ class Session:
         else "role · model (⌂ local / ☁ cloud)" — so subagent/advisor output
         is attributed, and billed cloud calls are distinguishable from free
         local ones."""
-        from loom.core.model_router import resolve
+        from loom.core.model_router import LOCAL_PROVIDER_TAGS, resolve
 
         if not model:
             return None
@@ -992,7 +992,7 @@ class Session:
         role = next((r for r, ms in roles.items() if resolve(ms).name == model), None)
         provider = (provider or "").lower()
         if provider:
-            is_local = provider in ("ollama", "chatollama")
+            is_local = provider in LOCAL_PROVIDER_TAGS
         elif role is not None:
             is_local = cfg.is_local(roles[role])
         else:
@@ -1033,12 +1033,12 @@ class Session:
         namespace. Prefers the actually-running model name from the stream;
         falls back to the role's configured model (fallback-aware) when the
         update carries none."""
-        from loom.core.model_router import resolve
+        from loom.core.model_router import LOCAL_PROVIDER_TAGS, resolve
 
         is_local: bool | None = None
         provider = (provider or "").lower()
         if provider:
-            is_local = provider in ("ollama", "chatollama")
+            is_local = provider in LOCAL_PROVIDER_TAGS
         if not model:
             origin = self.model_origin(role)
             if origin:
@@ -1392,6 +1392,27 @@ def _toolbar(session: Session):
 # ---------------------------------------------------------------------------
 
 
+def _opening(session: Session) -> None:
+    """What a session opens with: the splash screen, then the welcome card.
+
+    The splash is part of the banner — ``ui.banner: false`` is "start quietly",
+    and a full-screen animation is not quiet — and has its own switch,
+    ``ui.splash_screen``, for anyone who wants the card without the weave.
+    """
+    ui = session.settings.ui
+    if not ui.banner:
+        return
+    if ui.splash_screen:
+        from loom import __version__
+        from loom.ui import about
+
+        about.splash(session.console, version=__version__)
+    session.console.print(_banner(session))
+    session.console.print(
+        banner_mod.hint_line(session.console, ["/help", "/status", "shift+tab modes", "ctrl+c interrupt"])
+    )
+
+
 def _setup_hint(session: Session) -> None:
     """First-run guidance when the configured roles have no way to run.
 
@@ -1421,15 +1442,24 @@ def _setup_hint(session: Session) -> None:
         missing.append((providers.get(provider_id).label, keys[0]))
 
     try:
-        from loom.core import ollama
+        from loom.core.local_pool import build_pool
 
-        if ollama.status(config).running:
+        if build_pool(config).any_running:
             return
     except Exception:
         pass
-    if not routed:  # all-local config, daemon down
-        render.note(session.console, "no Ollama daemon and no cloud roles — tasks will fail", kind="warn")
-        rows = [("local", "[loom.muted]install Ollama (https://ollama.com), then `loom models pull`[/loom.muted]")]
+    if not routed:  # all-local config, no local backend answering
+        from loom.core import splash
+        from loom.core.model_router import resolve
+
+        splash_ids = [resolve(m).name for m in config.all_models().values() if m and resolve(m).provider == "splash"]
+        if splash_ids:
+            render.note(session.console, "no Splash server and no cloud roles — tasks will fail", kind="warn")
+            hint = splash.serve_hint(splash_ids[0], config.splash_endpoint)
+            rows = [("local", f"[loom.muted]{escape(hint)}[/loom.muted]")]
+        else:
+            render.note(session.console, "no Ollama daemon and no cloud roles — tasks will fail", kind="warn")
+            rows = [("local", "[loom.muted]install Ollama (https://ollama.com), then `loom models pull`[/loom.muted]")]
     elif not missing:
         return  # every routed provider is credentialed
     else:
@@ -1551,11 +1581,7 @@ def run(
         accept_edits=accept_edits,
         advisor_threshold=advisor_threshold,
     )
-    if settings.ui.banner:
-        session.console.print(_banner(session))
-        session.console.print(
-            banner_mod.hint_line(session.console, ["/help", "/status", "shift+tab modes", "ctrl+c interrupt"])
-        )
+    _opening(session)
     _maybe_run_onboarding(session)
     # After onboarding, never before: the wizard is where consent is given, and
     # activating a reporter that the user is one prompt away from declining

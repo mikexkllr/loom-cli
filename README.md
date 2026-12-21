@@ -5,9 +5,10 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 A hybrid local/cloud multi-agent CLI coding assistant. A strong **cloud
-orchestrator** plans and routes; specialized **subagents** — mostly local
-[Ollama](https://ollama.com) models — handle isolated, bounded subtasks in their
-own context windows and return only summaries.
+orchestrator** plans and routes; specialized **subagents** — mostly local models, on
+[Ollama](https://ollama.com) or, on Apple silicon,
+[Splash](https://github.com/incoai/splash) — handle isolated, bounded subtasks
+in their own context windows and return only summaries.
 
 > The thesis (validated by both Anthropic's Claude Code and OpenAI's Codex CLI):
 > subagents don't make the model smarter — they **preserve the orchestrator's
@@ -19,6 +20,7 @@ own context windows and return only summaries.
 ## Contents
 
 - [Why Ollama for local models](#why-ollama-for-local-models)
+- [Splash on Apple silicon](#splash-on-apple-silicon)
 - [Install](#install)
 - [Setup wizard](#setup-wizard)
 - [Usage](#usage)
@@ -63,6 +65,44 @@ If you'd
 rather run models *natively* through MLX on a Mac, install the optional `mlx`
 extra — but Ollama already gives you Metal acceleration out of the box, so this
 is rarely needed.
+
+## Splash on Apple silicon
+
+On an M3 or newer Mac (macOS 26.4+), [Splash](https://github.com/incoai/splash)
+is the faster local backend: it pairs each model it supports with a trained
+draft model and its own Metal kernels, decodes several times faster than
+Ollama on the same Mac in Inco AI's benchmarks, and reuses cached prompt
+prefixes across requests — which is exactly what a subagent re-sending its
+growing conversation needs. It serves one model per server, from the families
+it ships drafts for (Qwen 3.5 to 4, Muse Glimmer, Flint, Inkling).
+
+```bash
+brew install incoai/tap/splash
+splash serve --model unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M   # downloads on first start
+```
+
+Then point roles at it with the `splash/` prefix and the exact `--model` id:
+
+```yaml
+subagents:
+  explorer: splash/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M
+  editor:   splash/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M
+splash_endpoint: http://127.0.0.1:8000   # the default
+```
+
+The setup wizard does this for you: on a Mac with Splash installed it asks
+"splash or ollama?" (Splash first), offers the server's model if one is
+running, and otherwise offers to start one. `/splash` shows what the server
+serves and whether it covers your roles; `/splash serve [model]` starts it in
+the background.
+
+A Splash model is local in every sense Loom cares about: free in the cost
+receipt, allowed in `--local-only` and `--airgap`, its context window read from
+the server (an explicit `max_local_context` still caps it), and covered by the
+same fallback as Ollama — when the server is down or serving another model,
+the role moves to another served local model first and only then to
+`cloud_fallback`. A server started with `--api-key` reads `SPLASH_API_KEY`;
+Loom sends the same variable.
 
 ## Install
 
@@ -238,6 +278,7 @@ editing required.
 | Provider | Notes |
 |---|---|
 | **Local (Ollama)** | Free, private. Metal (macOS), CUDA (NVIDIA), or ROCm (AMD) — Ollama picks the right backend automatically. |
+| **Local (Splash)** | Free, private, Apple M3+ on macOS 26.4+ — several times Ollama's decode speed on the models it supports. See [Splash on Apple silicon](#splash-on-apple-silicon). Optional `SPLASH_API_KEY`. |
 | **Anthropic** | Direct API — `ANTHROPIC_API_KEY`. |
 | **Anthropic via AWS Bedrock** | `AWS_BEARER_TOKEN_BEDROCK` (or real AWS credentials) + optional `ANTHROPIC_BEDROCK_BASE_URL` for a corporate proxy. Needs `uv sync --extra bedrock` for source installs; the standalone binary bundles it already. The setup wizard lists the models your account can actually call. |
 | **OpenAI** | `OPENAI_API_KEY`. |
@@ -256,7 +297,8 @@ used to power the wizard). A few examples, settable directly with `/model
 <role> <model>` without the wizard:
 
 ```
-ollama/qwen2.5-coder:32b     # local
+ollama/qwen2.5-coder:32b     # local, Ollama
+splash/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M  # local, Splash (Apple silicon)
 anthropic:claude-sonnet-4-6  # Anthropic direct or Bedrock (env-flag controlled)
 openai:gpt-5.2               # OpenAI
 zen:glm-5.2                  # OpenCode Zen
@@ -348,6 +390,7 @@ Slash commands (Claude Code-compatible where it makes sense):
 | `/setup [roles…]` | full setup wizard: providers, credentials, hardware-aware local picks |
 | `/agents` | subagents and their models |
 | `/ollama` | local Ollama daemon + model status (`/models` is an alias for `/model`) |
+| `/splash` | Splash server status on Apple silicon; `/splash serve [model]` starts it |
 | `/mcp` | MCP servers, connection state, tools |
 | `/permissions` | active allow/ask/deny rules |
 | `/config`, `/settings` | show or set settings (`/settings ui.theme light`) |
@@ -586,7 +629,8 @@ is down.
 Lives at `~/.loom/config.yaml` (seeded from
 [`loom/config/default_config.yaml`](loom/config/default_config.yaml) on first
 run). Model strings accept both `provider/model` (LiteLLM-style) and
-`provider:model` (LangChain-style); the `ollama/` prefix marks a local model.
+`provider:model` (LangChain-style); the `ollama/` and `splash/` prefixes mark
+local models.
 
 ```yaml
 orchestrator: claude-sonnet-4-6
@@ -600,6 +644,7 @@ subagents:
   tester:   ollama/qwen3:14b
 advisor: claude-opus-4-8       # consulted on-demand only
 ollama_endpoint: http://localhost:11434
+splash_endpoint: http://127.0.0.1:8000   # only used by splash/ models
 
 # Fraction of each model's own context window at which it auto-compacts.
 compaction_threshold: 0.70
@@ -671,7 +716,9 @@ wins:
   transcript as rails (see [The weave](#the-weave)); turn it off for flat
   output. `compact` drops the welcome card's fleet roster. Plus `streaming`,
   `show_tool_calls`, `show_thinking`, `show_fleet_panel`, `prompt_symbol`
-  (empty = the theme's own `❯`), and `banner`. Set `LOOM_ASCII=1` to replace
+  (empty = the theme's own `❯`), `banner`, and `splash_screen` — the loom
+  weaving itself for a second before the welcome card, on a terminal only;
+  any key skips it, and `false` (or `LOOM_NO_ANIM=1`) drops it. Set `LOOM_ASCII=1` to replace
   every box-drawing and block glyph with an ASCII equivalent.
 - **mcp_servers** — MCP servers to connect (stdio subprocess or
   `streamable_http`/`sse` via `url`). Sessions are held open for the whole

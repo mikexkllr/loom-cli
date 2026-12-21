@@ -1,5 +1,5 @@
-"""What the local Ollama daemon can actually do this session — and how to keep
-work on it.
+"""What the local backends (Ollama, Splash) can actually do this session — and
+how to keep work on them.
 
 Loom's cost/privacy pitch only pays off when local models handle the work they
 are capable of. Three places used to leak to the cloud even with a healthy
@@ -13,9 +13,10 @@ Ollama:
   it escalated on prompts it could have held — most local coders ship far
   bigger windows than that.
 
-This module answers those three with one probe of the daemon: :func:`build_pool`
-asks Ollama once what's installed, and everything else here is pure logic over
-that snapshot. Cloud stays the last resort, not the first.
+This module answers those three with one probe per backend: :func:`build_pool`
+asks Ollama once what's installed (and a Splash server, when a role names one,
+what it serves and how much context it admits), and everything else here is
+pure logic over that snapshot. Cloud stays the last resort, not the first.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from loom.core.model_router import resolve
 
 if TYPE_CHECKING:
     from loom.core.ollama import OllamaStatus
+    from loom.core.splash import SplashStatus
 
 
 @dataclass(frozen=True)
@@ -35,45 +37,90 @@ class LocalPool:
     """Snapshot of the local models available this session.
 
     Built once per orchestrator assembly so a single ``/api/tags`` round-trip
-    serves the fallback planner, the context-window detector, and the
-    escalation ladder.
+    (plus one ``/v1/models`` when Splash is configured) serves the fallback
+    planner, the context-window detector, and the escalation ladder.
     """
 
-    running: bool
+    running: bool  # the Ollama daemon answers
     served: frozenset[str]  # installed Ollama tags, as reported by the daemon
-    endpoint: str
+    endpoint: str  # Ollama's
+    splash_running: bool = False
+    splash_served: frozenset[str] = frozenset()  # the served model id and its aliases
+    splash_endpoint: str = ""
+    # (model id, context limit) pairs as the Splash server reports them.
+    splash_context: tuple[tuple[str, int], ...] = ()
+
+    @property
+    def any_running(self) -> bool:
+        """At least one local backend answers."""
+        return self.running or self.splash_running
 
     def serves(self, model_string: str) -> bool:
-        """True if ``model_string`` is a local model this daemon can serve now."""
-        from loom.core import ollama
+        """True if ``model_string`` is a local model a running backend serves now."""
+        from loom.core import ollama, splash
 
+        rm = resolve(model_string)
+        if rm.provider == "splash":
+            return self.splash_running and splash.is_served(rm.name, self.splash_served)
         if not self.running:
             return False
-        rm = resolve(model_string)
-        return rm.is_local and ollama.is_served(rm.name, self.served)
+        return rm.is_ollama and ollama.is_served(rm.name, self.served)
+
+    def splash_window(self, model_string: str) -> int | None:
+        """The context limit the Splash server reports for this model, if any."""
+        name = resolve(model_string).name
+        return dict(self.splash_context).get(name)
 
     @classmethod
     def offline(cls, endpoint: str = "") -> "LocalPool":
         return cls(running=False, served=frozenset(), endpoint=endpoint)
 
 
-def build_pool(config: LoomConfig, status: "OllamaStatus | None" = None) -> LocalPool:
-    """Probe the daemon once and snapshot what it serves.
+def _uses_splash(config: LoomConfig) -> bool:
+    return any(resolve(m).provider == "splash" for m in config.all_models().values() if m)
 
-    Never raises: an unreachable daemon is an empty pool, which every consumer
-    here already treats as "nothing local is available".
+
+def build_pool(
+    config: LoomConfig,
+    status: "OllamaStatus | None" = None,
+    splash_status: "SplashStatus | None" = None,
+) -> LocalPool:
+    """Probe each local backend once and snapshot what it serves.
+
+    Splash is only asked when a role names a ``splash/`` model: its default
+    port is every dev server's default too, and a config that never mentions
+    Splash has no business knocking on it.
+
+    Never raises: an unreachable backend contributes nothing, which every
+    consumer here already treats as "nothing local is available".
     """
-    from loom.core import ollama
+    from loom.core import ollama, splash
 
     if status is None:
         try:
             status = ollama.status(config)
         except Exception:
-            return LocalPool.offline(config.ollama_endpoint)
-    return LocalPool(
-        running=status.running,
-        served=frozenset(status.models),
-        endpoint=status.endpoint,
+            status = None
+    if splash_status is None and _uses_splash(config):
+        try:
+            splash_status = splash.status(config)
+        except Exception:
+            splash_status = None
+    pool = (
+        LocalPool(running=status.running, served=frozenset(status.models), endpoint=status.endpoint)
+        if status is not None
+        else LocalPool.offline(config.ollama_endpoint)
+    )
+    if splash_status is None:
+        return pool
+    from dataclasses import replace
+
+    return replace(
+        pool,
+        splash_running=splash_status.running,
+        splash_served=frozenset(splash_status.models),
+        splash_endpoint=splash_status.endpoint,
+        splash_context=tuple(sorted(splash_status.context.items())),
     )
 
 
@@ -109,9 +156,21 @@ def detect_context_windows(config: LoomConfig, pool: LocalPool) -> LoomConfig:
     if not missing:
         return config
 
-    ceiling = config.max_local_context or auto_context_budget()
     detected: dict[str, int] = {}
+    ceiling: int | None = None
     for model in missing:
+        if resolve(model).provider == "splash":
+            # Not capped by the memory budget: Splash has already fitted this
+            # limit to the Mac (spilling KV to the SSD past RAM), so there is
+            # no allocation for Loom to protect. An explicit max_local_context
+            # still applies — a 1M-token window puts compaction at 700K, and
+            # whoever set the cap meant it for every local model.
+            length = pool.splash_window(model)
+            if length:
+                detected[model] = min(length, config.max_local_context) if config.max_local_context else length
+            continue
+        if ceiling is None:
+            ceiling = config.max_local_context or auto_context_budget()
         length = ollama.context_length(resolve(model).name, pool.endpoint)
         if length:
             detected[model] = min(length, ceiling)

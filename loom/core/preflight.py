@@ -50,8 +50,9 @@ class Check:
 def check_model(model_string: str, config: cfg.LoomConfig, *, timeout: float = TIMEOUT_SECONDS) -> Check:
     """Verify one configured model end to end.
 
-    Local models are checked against the Ollama daemon (is it up, is the tag
-    pulled) rather than by inference — starting a cold local model can take a
+    Local models are checked against their backend (is the Ollama daemon up and
+    the tag pulled; is a Splash server up and serving this model) rather than by
+    inference — starting a cold local model can take a
     minute and proves nothing the tag list doesn't already tell us. Cloud
     models get a real call, because that is the only thing that distinguishes
     "key accepted" from "key accepted but you may not use this model".
@@ -64,7 +65,10 @@ def check_model(model_string: str, config: cfg.LoomConfig, *, timeout: float = T
 def _check_local(model_string: str, config: cfg.LoomConfig) -> Check:
     from loom.core.model_router import resolve
 
-    tag = resolve(model_string).name
+    rm = resolve(model_string)
+    if rm.provider == "splash":
+        return _check_splash(model_string, rm.name, config)
+    tag = rm.name
     status = ollama_mod.status(config)
     if not status.running:
         return Check(
@@ -83,6 +87,33 @@ def _check_local(model_string: str, config: cfg.LoomConfig) -> Check:
             f"loom models pull {tag}",
         )
     return Check(model_string, True, "ok", "installed and served")
+
+
+def _check_splash(model_string: str, model_id: str, config: cfg.LoomConfig) -> Check:
+    """A Splash server serves exactly one model (plus aliases), so "is it up"
+    and "is it serving *this* model" are the whole question."""
+    from loom.core import splash
+
+    status = splash.status(config)
+    if not status.running:
+        return Check(
+            model_string,
+            False,
+            "offline",
+            f"no Splash server answers at {status.endpoint}",
+            splash.serve_hint(model_id, status.endpoint) if status.installed else splash.INSTALL_HINT,
+        )
+    if not splash.is_served(model_id, status.models):
+        serving = status.models[0] if status.models else "nothing"
+        return Check(
+            model_string,
+            False,
+            "missing",
+            f"Splash is serving {serving}, not `{model_id}`",
+            f"restart it with `{' '.join(splash.serve_command(model_id, status.endpoint))}`",
+        )
+    window = status.context.get(model_id)
+    return Check(model_string, True, "ok", "served by Splash" + (f" · {window // 1024}K context" if window else ""))
 
 
 def _check_cloud(model_string: str, config: cfg.LoomConfig, timeout: float) -> Check:
