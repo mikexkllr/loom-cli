@@ -217,6 +217,11 @@ class Session:
         # New thread_id => the checkpointer's prior state is no longer referenced.
         self.thread_id = sessions_mod.new_thread_id()
 
+    def resume(self, thread_id: str) -> None:
+        """Continue ``thread_id``: its checkpointed history is the context."""
+        self.thread_id = thread_id
+        self._memory_sent = True  # the resumed thread already has its context
+
     def reload_settings(self) -> None:
         self.settings = settings_mod.load_settings(self.cwd)
         self.console = make_console(self.settings.ui)
@@ -1677,6 +1682,7 @@ def run(
     airgap=False,
     accept_edits=False,
     advisor_threshold: str | None = None,
+    resume: str | None = None,
 ) -> None:
     session = Session(
         settings,
@@ -1689,6 +1695,13 @@ def run(
         advisor_threshold=advisor_threshold,
     )
     _opening(session)
+    if resume:
+        session.resume(resume)
+        render.note(
+            session.console,
+            f"resumed [loom.warp]{resume}[/loom.warp] — continue where you left off",
+            kind="good",
+        )
     _maybe_run_onboarding(session)
     _maybe_note_splash_update(session)
     # After onboarding, never before: the wizard is where consent is given, and

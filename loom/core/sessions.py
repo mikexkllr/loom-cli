@@ -89,6 +89,21 @@ def load_index(cwd: str | Path) -> list[dict]:
         return []
 
 
+def find(cwd: str | Path, choice: str = "") -> str | None:
+    """The thread id ``choice`` names among this project's sessions: ``""`` is
+    the most recently updated, a number counts back from it as ``/resume``
+    lists them (1 = latest), anything else must be an exact thread id."""
+    rows = [r for r in load_index(cwd) if isinstance(r, dict) and r.get("thread_id")]
+    choice = choice.strip()
+    if not choice:
+        return max(rows, key=lambda r: r.get("updated", "")).get("thread_id") if rows else None
+    if choice.isdigit():
+        ordered = list(reversed(rows))
+        n = int(choice)
+        return ordered[n - 1]["thread_id"] if 1 <= n <= len(ordered) else None
+    return next((r["thread_id"] for r in rows if r["thread_id"] == choice), None)
+
+
 def record(cwd: str | Path, thread_id: str, first_message: str) -> None:
     """Upsert a session row; ``first_message`` titles new sessions."""
     sessions = [row for row in load_index(cwd) if isinstance(row, dict) and row.get("thread_id")]

@@ -1294,18 +1294,11 @@ def _resume(session: "Session", args: str) -> bool:
         return True
 
     choice = args.strip()
-    target = None
-    if choice.isdigit():
-        ordered = list(reversed(rows))
-        if 1 <= int(choice) <= len(ordered):
-            target = ordered[int(choice) - 1]["thread_id"]
-    else:
-        target = next((r["thread_id"] for r in rows if r["thread_id"] == choice), None)
+    target = sessions_mod.find(session.cwd, choice)
     if target is None:
         render.note(session.console, f"no such session: {choice}", kind="bad")
         return True
-    session.thread_id = target
-    session._memory_sent = True  # resumed thread already has its context
+    session.resume(target)
     render.note(
         session.console,
         f"resumed [loom.warp]{target}[/loom.warp] — continue where you left off",

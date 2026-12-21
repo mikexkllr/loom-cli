@@ -30,6 +30,14 @@
   `/review "x; rm -rf ~"` cannot inject. Built-ins always win a name clash.
   They show in `/help` and tab completion.
 
+- **`loom -c` / `loom -r`** continue a past session from the command line,
+  as `claude -c` and `opencode -c` do: `-c` is this project's most recently
+  updated session, `-r` takes its number in `/resume` or its thread id. With a
+  task the one-shot run continues the conversation; without one the REPL opens
+  inside it. Naming a session that doesn't exist is an error rather than a
+  fresh start the agent would then not remember. Checked with the local model:
+  `-c` recalled a codeword from the run before, and a run without it didn't.
+
 - **`!command` in the REPL** runs a shell command in the project root, streams
   its output, and hands it to the agent with your next message, as in Claude
   Code. In airgap mode the output is shown but not sent to any model.

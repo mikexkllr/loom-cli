@@ -669,6 +669,8 @@ loom --plan "add pagination to all list endpoints"    # read-only plan first
 loom --local-only "explain this function"             # no cloud calls at all
 loom --yolo "run the test suite and fix failures"     # don't ask before tools
 loom --advisor-threshold high "redesign the DB schema"# only consult advisor on high risk
+loom -c "now update the docs"                         # continue this project's latest session
+loom -r 2                                             # reopen a past session (numbers as in /resume)
 loom config set orchestrator gpt-4o                   # reconfigure model routing
 loom settings set ui.theme light                      # reconfigure UI/permissions/…
 loom agents list                                      # subagents + assigned models

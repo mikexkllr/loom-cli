@@ -121,6 +121,12 @@ def main(
         None, "--advisor-threshold", help="When to auto-consult the advisor: low | medium | high."
     ),
     root: str = typer.Option(".", "--root", help="Project root the agents are sandboxed to."),
+    continue_: bool = typer.Option(
+        False, "--continue", "-c", help="Continue this project's most recent session."
+    ),
+    resume: Optional[str] = typer.Option(
+        None, "--resume", "-r", help="Continue a past session: its number in /resume, or its thread id."
+    ),
 ) -> None:
     """Run a task, or (with no task and no subcommand) open the interactive UI."""
     if ctx.invoked_subcommand is not None:
@@ -157,6 +163,7 @@ def main(
 
     sandbox.set_root(root)
     settings = _load_settings_or_exit(root)
+    thread = _thread_to_resume(root, continue_=continue_, resume=resume)
 
     if not prompt:
         from loom.ui import repl
@@ -170,14 +177,34 @@ def main(
             airgap=airgap,
             accept_edits=accept_edits,
             advisor_threshold=advisor_threshold,
+            resume=thread,
         )
         raise typer.Exit()
 
     _run_task(
         settings, prompt, plan=plan, local_only=local_only, airgap=airgap, yolo=yolo,
         accept_edits=accept_edits, loop=loop, until=until,
-        advisor_threshold=advisor_threshold, root=root,
+        advisor_threshold=advisor_threshold, root=root, resume=thread,
     )
+
+
+def _thread_to_resume(root: str, *, continue_: bool, resume: Optional[str]) -> Optional[str]:
+    """The thread `-c`/`-r` name, or None when neither was given. Naming one
+    that doesn't exist is an error, not a silent fresh session: the user asked
+    for a conversation the agent would then not remember."""
+    if not continue_ and resume is None:
+        return None
+    if continue_ and resume is not None:
+        render.note(console, "--continue and --resume each pick a session: give one", kind="bad")
+        raise typer.Exit(2)
+    from loom.core import sessions as sessions_mod
+
+    thread = sessions_mod.find(root, resume or "")
+    if thread is None:
+        what = f"no session {resume!r} in this project" if resume else "no past session in this project"
+        render.note(console, f"{what} — `loom` then /resume lists them", kind="bad")
+        raise typer.Exit(2)
+    return thread
 
 
 @app.command("chat")
@@ -293,6 +320,7 @@ def _run_task(
     until: Optional[str] = None,
     advisor_threshold,
     root: str,
+    resume: Optional[str] = None,
 ) -> None:
     """Headless task run — same Session engine (rendering, receipts, loop) as
     the REPL, minus the input loop."""
@@ -323,6 +351,8 @@ def _run_task(
         advisor_threshold=advisor_threshold,
         headless=True,
     )
+    if resume:
+        session.resume(resume)
 
     try:
         bundle = session.ensure_bundle()
