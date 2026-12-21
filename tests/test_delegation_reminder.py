@@ -183,7 +183,11 @@ def _run_agent(monkeypatch, cwd: str, *, airgap: bool = False):
     from loom.core.orchestrator import build_orchestrator
 
     settings = Settings(
-        models=LoomConfig(orchestrator="ollama/qwen3:14b", subagents={r: "ollama/qwen3:4b" for r in ROLES}),
+        models=LoomConfig(
+            orchestrator="ollama/qwen3:14b",
+            subagents={r: "ollama/qwen3:4b" for r in ROLES},
+            orchestration="delegate",
+        ),
         permissions=Permissions(default_mode="allow"),
     )
     bundle = build_orchestrator(settings, cwd=cwd, airgap=airgap)

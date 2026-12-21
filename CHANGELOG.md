@@ -4,6 +4,55 @@
 
 ### Added
 
+- **A local orchestrator does the work itself.** New `orchestration` setting:
+  `delegate` (the orchestrator plans and routes, subagents hold the tools),
+  `direct` (it holds `ls`, `read_file`, `glob`, `grep`, `write_file`,
+  `edit_file`, `execute` and `web_fetch` itself, and keeps `task` for the
+  isolation cases: a broad survey, a reviewer's fresh eyes, a browser E2E
+  check), and `auto`, the default, which goes direct exactly when the
+  orchestrator is a local model. A local orchestrator is the same model as its
+  subagents, so a delegation bought no judgment, only a lossy brief and
+  another full round of reasoning: on Terminal-Bench 2.1 with every role on one
+  local Splash model the delegating orchestrator wrote 4–16K reasoning tokens
+  per brief, its subagents re-discovered the environment, and it ran out the
+  15-minute clock on tasks opencode solved in 4½. Plan mode keeps a direct
+  orchestrator read-only; airgap never goes direct (its point is the
+  orchestrator never seeing code); a cloud orchestrator still delegates.
+
+- **Custom slash commands, Claude Code- and opencode-compatible.** Markdown
+  files in `~/.claude/commands/`, `~/.config/opencode/command/`,
+  `~/.loom/commands/` and the project's `.claude/commands/`,
+  `.opencode/command/` and `.loom/commands/` become `/name` commands
+  (subdirectories namespace them: `git/pr.md` → `/git:pr`), so a team's
+  existing commands work unchanged. `$ARGUMENTS`, `$1`…`$9`, frontmatter
+  `description` and `argument-hint`, and `` !`cmd` `` shell expansion — gated
+  by the same permission rules as `execute`, arguments shell-quoted, so a
+  `/review "x; rm -rf ~"` cannot inject. Built-ins always win a name clash.
+  They show in `/help` and tab completion.
+
+- **`!command` in the REPL** runs a shell command in the project root, streams
+  its output, and hands it to the agent with your next message, as in Claude
+  Code. In airgap mode the output is shown but not sent to any model.
+
+- **`web_fetch`**: read one URL as text — the doc page an error links to, an
+  issue, a changelog — with no API key and no new dependency (HTML is reduced
+  with the standard library's parser; headings, lists, `<pre>` and link
+  targets survive). On the `searcher`, `general-purpose` and a direct
+  orchestrator; it asks first unless a rule allows it
+  (`web_fetch(https://docs.python.org/*)`).
+
+- **Files outside the project, with approval.** The file tools used to see only
+  the project: `read_file('/etc/nginx/nginx.conf')` or a screenshot in `/tmp`
+  failed, and the agent fell back to `cat` or copied files into the repo. Now a
+  path the task names elsewhere on the machine is reachable once the user
+  approves it — every outside path asks, `accept-edits` does not cover an
+  outside write (`/undo` can't restore it), and absolute-path rules
+  (`read_file(/etc/**)`, `deny: write_file(~/.ssh/**)`) apply as you'd expect,
+  deny beating yolo. A real absolute path inside the project
+  (`/home/me/proj/src/app.py`, as a shell prints it) now maps to the project
+  file instead of a phantom copy at `<project>/home/me/proj/src/app.py` — on
+  Terminal-Bench an editor wrote `/app/program.py` into `/app/app/`.
+
 - **Splash as a second local backend, on Apple silicon.** A role set to
   `splash/<model id>` (e.g. `splash/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M`) runs
   on a [Splash](https://github.com/incoai/splash) server — Inco AI's engine for
@@ -63,6 +112,20 @@
   a hung shell command — can be named.
 
 ### Changed
+
+- **`read_file` with no `limit` reads up to 2000 lines** (scaled down for a
+  small context window) instead of deepagents' 100, the same window Claude Code
+  and opencode use. Each extra page was another full model call.
+
+- **`.loom/` no longer shows up in `git status`.** Loom writes a
+  `.loom/.gitignore` that ignores its runtime state — the sessions database
+  (the whole conversation), `/undo` snapshots, offloaded tool output — and
+  keeps `settings.json`, `skills/` and `commands/` visible for committing. A
+  `.gitignore` you already put there is left alone.
+
+- **`loom -p`/one-shot runs are told nobody will answer a question**, so the
+  agent states its assumption and carries on instead of ending the turn with
+  "should I…?".
 
 - `artifact_offload_tokens` is now read: it is the floor of every role's
   tool-result offload threshold (the default, 2000, is what the code hardcoded).

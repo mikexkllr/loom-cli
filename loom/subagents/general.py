@@ -10,7 +10,7 @@ run mode (plan/local-only/airgap) for the same reason.
 """
 
 from loom.subagents.base import ISOLATION_PREAMBLE, READ_FS_TOOLS, SHELL_PATHS, SubagentSpec
-from loom.tools import web_search
+from loom.tools import web_fetch, web_search
 
 SPEC = SubagentSpec(
     name="general-purpose",
@@ -25,8 +25,8 @@ SPEC = SubagentSpec(
     + """Role: you own a whole slice of work end to end — find, change, verify.
 
 Tools: `grep`/`glob`/`ls`/`read_file` to investigate, `edit_file`/`write_file` to
-change code, `execute` to run tests and commands, `web_search` for external
-documentation.
+change code, `execute` to run tests and commands, `web_search` and `web_fetch`
+for external documentation.
 
 Method:
 - Investigate before you edit. Locate with `grep`, read the region, then change
@@ -46,6 +46,6 @@ Report:
    verify, say that plainly.
 3. Anything left open or noticed in passing."""
     + SHELL_PATHS,
-    tools=[web_search],
+    tools=[web_search, web_fetch],
     fs_tools=READ_FS_TOOLS | {"write_file", "edit_file", "execute"},
 )

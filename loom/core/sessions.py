@@ -15,9 +15,9 @@ from typing import Any
 
 
 def _loom_dir(cwd: str | Path) -> Path:
-    d = Path(cwd).resolve() / ".loom"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    from loom.core.statedir import project_state_dir
+
+    return project_state_dir(cwd)
 
 
 def db_path(cwd: str | Path) -> Path:

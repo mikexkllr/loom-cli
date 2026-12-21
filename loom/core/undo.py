@@ -37,7 +37,9 @@ KEEP_TURNS = 50
 
 
 def _undo_root(cwd: str | Path) -> Path:
-    return Path(cwd).resolve() / ".loom" / "undo"
+    from loom.core.statedir import project_state_dir
+
+    return project_state_dir(cwd) / "undo"
 
 
 def _turn_dir(cwd: str | Path, turn_id: str) -> Path:

@@ -24,14 +24,121 @@ import os
 import signal
 import subprocess
 import tempfile
+from pathlib import Path
 
-from deepagents.backends import LocalShellBackend
-from deepagents.backends.protocol import ExecuteResponse
+from deepagents.backends import FilesystemBackend, LocalShellBackend
+from deepagents.backends.protocol import (
+    EditResult,
+    ExecuteResponse,
+    GlobResult,
+    GrepResult,
+    LsResult,
+    ReadResult,
+    WriteResult,
+)
+
+from loom.tools.sandbox import OutsideProjectError, external_approved, project_key
 
 _POSIX = os.name == "posix"
 
 
 class LoomShellBackend(LocalShellBackend):
+    """The project's file tools and shell.
+
+    File paths are virtual — ``/`` is the project root — with two additions.
+    The real spelling of a project path (``/app/src/x.py``) is the same file as
+    its virtual one (``/src/x.py``). And a path elsewhere on the machine is
+    served from the real filesystem once the policy gate has approved it, and
+    refused until then. See :mod:`loom.tools.sandbox`.
+    """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._outside = FilesystemBackend(root_dir="/", virtual_mode=False)
+
+    def _resolve_path(self, key: str) -> Path:
+        if self.virtual_mode:
+            key = project_key(key, self.cwd)
+        return super()._resolve_path(key)
+
+    def _outside_key(self, key: str | None) -> str | None:
+        """The real path to serve from outside the project, or None for a
+        project path. Raises OutsideProjectError for an unapproved one."""
+        if not key or not self.virtual_mode:
+            return None
+        try:
+            project_key(key, self.cwd)
+        except OutsideProjectError as exc:
+            if external_approved(exc.path):
+                return str(exc.path)
+            raise
+        return None
+
+    def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
+        try:
+            real = self._outside_key(file_path)
+        except OutsideProjectError as exc:
+            return ReadResult(error=str(exc))
+        if real is not None:
+            return self._outside.read(real, offset, limit)
+        return super().read(file_path, offset, limit)
+
+    def write(self, file_path: str, content: str) -> WriteResult:
+        try:
+            real = self._outside_key(file_path)
+        except OutsideProjectError as exc:
+            return WriteResult(error=str(exc))
+        if real is not None:
+            return self._outside.write(real, content)
+        return super().write(file_path, content)
+
+    def edit(self, file_path: str, old_string: str, new_string: str, replace_all: bool = False) -> EditResult:  # noqa: FBT001, FBT002
+        try:
+            real = self._outside_key(file_path)
+        except OutsideProjectError as exc:
+            return EditResult(error=str(exc))
+        if real is not None:
+            return self._outside.edit(real, old_string, new_string, replace_all)
+        return super().edit(file_path, old_string, new_string, replace_all)
+
+    def ls(self, path: str) -> LsResult:
+        try:
+            real = self._outside_key(path)
+        except OutsideProjectError as exc:
+            return LsResult(error=str(exc), entries=None)
+        if real is not None:
+            return self._outside.ls(real)
+        return super().ls(path)
+
+    def glob(self, pattern: str, path: str | None = None) -> GlobResult:
+        try:
+            real = self._outside_key(path)
+        except OutsideProjectError as exc:
+            return GlobResult(error=str(exc), matches=None)
+        if real is not None:
+            return self._outside.glob(pattern, real)
+        return super().glob(pattern, path)
+
+    def grep(self, pattern: str, path: str | None = None, *args, **kwargs) -> GrepResult:
+        # The base grep reads a bad path as "no matches", which for a system
+        # path would read as an answer. Say why instead.
+        try:
+            real = self._outside_key(path)
+        except OutsideProjectError as exc:
+            return GrepResult(error=str(exc), matches=None)
+        if real is not None:
+            return self._outside.grep(pattern, real, *args, **kwargs)
+        return super().grep(pattern, path, *args, **kwargs)
+
+    async def agrep(self, pattern: str, path: str | None = None, *args, **kwargs) -> GrepResult:
+        try:
+            real = self._outside_key(path)
+        except OutsideProjectError as exc:
+            return GrepResult(error=str(exc), matches=None)
+        if real is not None:
+            return await self._outside.agrep(pattern, real, *args, **kwargs)
+        return await super().agrep(pattern, path, *args, **kwargs)
+
     def execute(self, command: str, *, timeout: int | None = None) -> ExecuteResponse:
         if not _POSIX:
             return super().execute(command, timeout=timeout)

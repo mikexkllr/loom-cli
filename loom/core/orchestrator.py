@@ -35,7 +35,6 @@ Run modes:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -166,7 +165,8 @@ result ends with a one-line reminder of this rule; it is not an error and not ne
 information.
 
 The project root is `/`, so `src/app.py` and `/src/app.py` are the same file.
-Nothing exists outside the root."""
+Outside the root there is only what the task names (`/etc/hosts`, `/tmp/x.png`);
+reading one of those asks the user first."""
 
 _READING_RULE_NONE = """You have no `read_file` tool. Every fact about this \
 codebase reaches you through a subagent's report. If you need to see a specific
@@ -174,6 +174,134 @@ region of a file, ask `explorer` for that region and what to note about it."""
 
 _READ_PHRASE = "confirm one specific spot; anything larger goes to `explorer` (see Reading)."
 _READ_PHRASE_NONE = "unavailable in this run (see Reading)."
+
+# The direct orchestrator (``orchestration: direct``, and ``auto`` with a local
+# orchestrator): the same model as its subagents, so it does the work itself and
+# keeps the fleet for what isolation is actually for. Same prefix-stability rule
+# as the delegating template: everything mode-specific is a suffix.
+_DIRECT_SYSTEM_TEMPLATE = """You are Loom, a coding agent working in the user's project on this machine.
+
+You do the work yourself: read the code, change it, run it, and check that it
+works. You also lead a fleet of subagents, each with a fresh context window of
+its own. Hand work to one when isolating it pays — never as a ritual.
+
+## Your tools
+
+- `read_file`, `ls`, `glob`, `grep` — look at the project. `grep` matches literal
+  text; for a regular expression run `rg` through `execute`.
+- `edit_file` (replace an exact `old_string`) and `write_file` (create a file, or
+  replace one whole).
+- `execute` — a shell command in the project root: tests, builds, git, package
+  installs, servers. It takes an optional `timeout` in seconds.
+- `web_fetch(url)` — read one web page as text: docs, an issue, a changelog.
+- `task(description, subagent_type)` — delegate to a subagent (below).
+- `write_todos` — the plan, for work past a couple of steps.{consult_line}
+
+## When to delegate
+
+Work directly by default. Delegate when it pays:
+- recon that would flood your context — mapping an unfamiliar subsystem, or
+  reading a dozen files to answer one question: `explorer`, then work from its
+  summary;
+- independent slices that can run at once: several `task` calls in the SAME
+  message, each naming disjoint files;
+- a long, noisy command when you need only its verdict: `bash`;
+- walking a user journey in a real browser: `tester`.
+
+Write each task for a competent stranger who cannot see this conversation: the
+outcome you want, the exact paths and commands, what done looks like, and what
+not to touch.
+
+## How to work
+
+- Understand before you change. Find the code with `grep`/`glob`, read the
+  region, then edit it; read a file before you edit it.
+- Prefer `edit_file` with an `old_string` that is unique in the file.
+  `write_file` replaces a whole file silently — use it for new files.
+- Check your work by running it: the tests, the build, the program on the inputs
+  the task describes. Read the output yourself; an exit code is a clue, not a
+  verdict.
+- When something fails, find out why before the next attempt. After the same
+  approach has failed twice, change the approach.
+- Give long commands a `timeout`. Start servers and other long-lived processes
+  in the background with their output redirected (`nohup cmd > /tmp/cmd.log
+  2>&1 &`), then check that they came up.
+- Do what was asked, completely, and nothing else.
+
+## Paths
+
+{paths_rule}
+
+## Verifying
+
+Whenever the work changes anything a user can see or interact with through a
+frontend — a page, component, form, route, or an API a visible screen depends on
+— you MUST verify it from the user's perspective before calling the task done.
+Unit tests and code review are not sufficient. Start or confirm the dev server,
+then give `tester` the URL and the exact journey to walk: what to click and
+type, and what must visibly appear at each step, covering both the changed
+behaviour and the happy path around it. A FAIL means the task is not done: fix
+it and re-test.
+
+Skip this only when the change has no user-visible surface (library code, tests,
+docs, tooling) — and say that you skipped it and why.
+
+For everything else, "verified" means you ran something and read the result.
+If nothing was run, the change is unverified; say so.
+
+## Answering
+
+Your final message is what the user reads. Lead with the outcome, name the files
+that changed, and state plainly what was verified and what was not. Keep it
+tight."""
+
+_DIRECT_PATHS_RULE = """The file tools see the project root as `/`: `src/app.py`, `/src/app.py`
+and the real path a shell prints for it are the same file. The shell starts in
+the project root, so use relative paths in commands and never `cd /` — in a
+shell that is the machine's own root. A file elsewhere on the machine that the task
+names (`/etc/nginx/nginx.conf`) is open to the file tools once the user approves
+it; never go looking outside the project on a guess."""
+
+_CONSULT_LINE = """
+- `consult(question, context_summary)` — the strongest available model, for
+  judgment calls before major or irreversible work, or after the same approach
+  has failed twice. It advises; it cannot act."""
+
+DIRECT_TODO_SYSTEM_PROMPT = """## Planning with `write_todos`
+
+Keep a todo list for any task with three or more steps. Mark an item
+`in_progress` before you start it and `completed` the moment it is done — never
+batch completions. When what you learn changes the plan, revise the list.
+
+Skip the list for questions and single-step requests. Never call `write_todos`
+twice in one message, and never let it be your last act in a turn — the turn
+ends with your answer to the user."""
+
+
+def direct_system_prompt(*, consult: bool) -> str:
+    """The direct orchestrator's base prompt."""
+    root_note = _shell_root_note()
+    paths = _DIRECT_PATHS_RULE + (f"\n{root_note.rstrip()}" if root_note else "")
+    return _DIRECT_SYSTEM_TEMPLATE.format(
+        consult_line=_CONSULT_LINE if consult else "", paths_rule=paths
+    )
+
+
+def _shell_root_note() -> str:
+    from loom.subagents.base import shell_root_note
+
+    return shell_root_note()
+
+
+# A run with nobody at the keyboard (`loom "task"`, CI, a benchmark). A question
+# ends the turn there, and with it the task: nothing comes back to answer it.
+HEADLESS_SUFFIX = """
+
+NON-INTERACTIVE RUN: nobody will read a question or answer it, and ending your
+turn ends the task. Never stop to ask for confirmation or a choice: when
+something is ambiguous, take the most reasonable reading, say which you took,
+and carry on until the task is done or genuinely impossible."""
+
 
 # deepagents 0.7 dropped TodoListMiddleware from the defaults, so `write_todos`
 # is only present because Loom adds it back — and its prompt is Loom's to write.
@@ -205,6 +333,15 @@ implementation plan and stop. Your FINAL message must contain the complete plan 
 numbered steps, the files each step touches, the subagent you will route it to,
 and how you will verify the result. The user is then asked to approve it, and on
 approval you implement exactly that plan."""
+
+DIRECT_PLAN_SUFFIX = """
+
+PLAN MODE: This is a read-only planning pass. You have only the read tools; do
+not try to edit files or run commands. Investigate, then produce a concrete,
+ordered implementation plan and stop. Your FINAL message must contain the
+complete plan — numbered steps, the files each step touches, and how you will
+verify the result. The user is then asked to approve it, and on approval you
+implement exactly that plan."""
 
 LOCAL_ONLY_SUFFIX = """
 
@@ -288,12 +425,23 @@ _ALL_FS_TOOLS = ALL_FS_TOOLS
 _ORCHESTRATOR_FS_TOOLS = frozenset({"read_file"})
 
 
-def _orchestrator_fs_tools(*, airgap: bool) -> frozenset[str]:
+# A direct orchestrator works like any coding agent: everything but `delete`
+# (see loom/subagents/base.py for why no role gets that one), read-only in
+# plan mode.
+_DIRECT_FS_TOOLS = frozenset({"ls", "read_file", "glob", "grep", "write_file", "edit_file", "execute"})
+_DIRECT_PLAN_FS_TOOLS = frozenset({"ls", "read_file", "glob", "grep"})
+
+
+def _orchestrator_fs_tools(*, airgap: bool, direct: bool = False, plan: bool = False) -> frozenset[str]:
     """The filesystem tools the orchestrator is allowed to see."""
-    return frozenset() if airgap else _ORCHESTRATOR_FS_TOOLS
+    if airgap:
+        return frozenset()
+    if direct:
+        return _DIRECT_PLAN_FS_TOOLS if plan else _DIRECT_FS_TOOLS
+    return _ORCHESTRATOR_FS_TOOLS
 
 
-def _orchestrator_excluded_tools(*, airgap: bool) -> set[str]:
+def _orchestrator_excluded_tools(*, airgap: bool, direct: bool = False, plan: bool = False) -> set[str]:
     """Tools stripped from the orchestrator's own request (subagents are
     unaffected — they get their own middleware stack).
 
@@ -315,7 +463,7 @@ def _orchestrator_excluded_tools(*, airgap: bool) -> set[str]:
     allowlist cannot express "no read_file" — the constructor rejects it — which
     is exactly what airgap mode needs.
     """
-    return set(_ALL_FS_TOOLS - _orchestrator_fs_tools(airgap=airgap))
+    return set(_ALL_FS_TOOLS - _orchestrator_fs_tools(airgap=airgap, direct=direct, plan=plan))
 
 
 def _ensure_general_purpose(
@@ -447,8 +595,11 @@ def _build_backend(cwd: str) -> tuple[Any, list[tuple[str, Any]]]:
 
     from loom.core.skills import skill_sources
 
-    sessions_dir = Path(cwd) / ".loom" / "sessions"
-    artifacts_dir = Path(cwd) / ".loom" / "artifacts"
+    from loom.core.statedir import project_state_dir
+
+    state = project_state_dir(cwd)
+    sessions_dir = state / "sessions"
+    artifacts_dir = state / "artifacts"
     routes: dict[str, Any] = {
         "/conversation_history/": FilesystemBackend(
             root_dir=sessions_dir / "conversation_history", virtual_mode=True
@@ -471,7 +622,7 @@ def _build_backend(cwd: str) -> tuple[Any, list[tuple[str, Any]]]:
 
 
 def _orchestrator_filesystem_middleware(
-    backend: Any, config: LoomConfig, model_string: str, *, airgap: bool
+    backend: Any, config: LoomConfig, model_string: str, *, airgap: bool, direct: bool = False, plan: bool = False
 ) -> Any | None:
     """A ``FilesystemMiddleware`` holding only what the orchestrator may use.
 
@@ -492,12 +643,20 @@ def _orchestrator_filesystem_middleware(
     except Exception as exc:  # pragma: no cover - deepagents API drift
         telemetry.report("orchestrator.fs_middleware.import", exc)
         return None
-    allowed = _orchestrator_fs_tools(airgap=airgap) | {"read_file"}
+    allowed = _orchestrator_fs_tools(airgap=airgap, direct=direct, plan=plan) | {"read_file"}
     window = config.context_window_for(model_string, default=200_000)
+    extra: dict[str, Any] = {}
+    if direct:
+        # A direct orchestrator reads like any coding agent; the delegating one
+        # keeps deepagents' 100 lines, since it reads only to confirm a spot.
+        from loom.middleware.read_window import read_file_description, read_window_lines
+
+        extra["custom_tool_descriptions"] = {"read_file": read_file_description(read_window_lines(window))}
     try:
         return FilesystemMiddleware(
             backend=backend,
             tools=sorted(allowed),
+            **extra,
             # Tool results past this size are written to .loom/artifacts/ and
             # replaced in-context by a preview and a path. Scaled to the window
             # — a subagent's report is meant to be a summary, and one oversized
@@ -545,6 +704,9 @@ class OrchestratorBundle:
     subagent_models: dict[str, str] = field(default_factory=dict)
     # Whether `consult` exists in this run (not in local-only or airgap).
     has_advisor: bool = True
+    # Whether the orchestrator holds the file and shell tools itself
+    # (`orchestration`), rather than routing all of that to subagents.
+    direct: bool = False
 
 
 def build_orchestrator(
@@ -556,11 +718,13 @@ def build_orchestrator(
     advisor_threshold: str | None = None,
     cwd: str = ".",
     checkpointer: Any | None = None,
+    headless: bool = False,
 ) -> OrchestratorBundle:
     """Construct the orchestrator agent for the requested run mode.
 
     Accepts a full :class:`Settings` (preferred — applies env, permissions, and
     hooks) or a bare :class:`LoomConfig` (model routing only, back-compat).
+    ``headless`` is a run with nobody to answer a question (`loom "task"`).
     """
     from deepagents import create_deep_agent
 
@@ -624,6 +788,9 @@ def build_orchestrator(
     else:
         orch_model_string = config.orchestrator
     orch_model = build_model(orch_model_string, config)
+    # Airgap's whole point is an orchestrator that never sees source, so it
+    # always delegates.
+    direct = not airgap and config.orchestrates_directly(orch_model_string)
 
     # ----- MCP tools (Playwright browser etc.) -----
     # Sessions are process-wide singletons so the browser survives rebuilds.
@@ -716,23 +883,33 @@ def build_orchestrator(
     # carry code identifiers/snippets, which must not reach a cloud orchestrator.
     if graph_tools and not airgap:
         tools.extend(graph_tools)
+    if direct:
+        # A direct orchestrator reads the page an error points to itself.
+        from loom.tools import web_fetch
+
+        tools.append(web_fetch)
 
     # ----- system prompt (kept prefix-stable for prompt caching) -----
-    system = orchestrator_system_prompt(can_read=not airgap)
+    if direct:
+        system = direct_system_prompt(consult=not local_only and not airgap)
+    else:
+        system = orchestrator_system_prompt(can_read=not airgap)
     if plan:
-        system += PLAN_SUFFIX
+        system += DIRECT_PLAN_SUFFIX if direct else PLAN_SUFFIX
     if local_only:
         system += LOCAL_ONLY_SUFFIX
     if airgap:
         system += AIRGAP_SUFFIX
     if not has_tester and not plan:
         system += NO_TESTER_SUFFIX
-    if not local_only and not airgap:  # only where `consult` exists at all
+    if not local_only and not airgap and not direct:  # the gates it tunes are delegate-mode's
         system += ADVISOR_THRESHOLD_SUFFIX.get(config.advisor_threshold, "")
     # Airgap: the orchestrator has no graph tools (nodes carry code
     # identifiers) — explorer/searcher still hold them, no prompt needed.
     if graph_tools and not airgap:
         system += GRAPH_SUFFIX
+    if headless:
+        system += HEADLESS_SUFFIX
 
     # ----- middleware -----
     # Ordering note: deepagents merges these into its own stack by `.name` —
@@ -750,10 +927,16 @@ def build_orchestrator(
     middleware.append(ToolErrorGuard())
 
     fs_middleware = _orchestrator_filesystem_middleware(
-        backend, config, orch_model_string, airgap=airgap
+        backend, config, orch_model_string, airgap=airgap, direct=direct, plan=plan
     )
     if fs_middleware is not None:
         middleware.append(fs_middleware)
+        if direct:
+            from loom.middleware.read_window import ReadWindow, read_window_lines
+
+            middleware.append(
+                ReadWindow(read_window_lines(config.context_window_for(orch_model_string, default=200_000)))
+            )
 
     summarizer = _orchestrator_summarization_middleware(orch_model, backend, config, orch_model_string)
     if summarizer is not None:
@@ -763,7 +946,7 @@ def build_orchestrator(
     # to subagents on purpose: their work is bounded by the task they were
     # handed, and a todo tool on a small local model buys tracking overhead
     # without buying a plan.
-    todo_middleware = _todo_middleware()
+    todo_middleware = _todo_middleware(DIRECT_TODO_SYSTEM_PROMPT if direct else TODO_SYSTEM_PROMPT)
     if todo_middleware is not None:
         middleware.append(todo_middleware)
 
@@ -793,14 +976,14 @@ def build_orchestrator(
     # read_file) and any non-filesystem tool that must not reach the model.
     from loom.middleware.tool_exclusion import ToolExclusionMiddleware
 
-    excluded_tools = _orchestrator_excluded_tools(airgap=airgap)
+    excluded_tools = _orchestrator_excluded_tools(airgap=airgap, direct=direct, plan=plan)
     middleware.append(ToolExclusionMiddleware(excluded_tools))
 
     # The one read tool that remains carries a nudge on every result: anything
     # larger than a targeted check goes to explorer
     # (see loom/middleware/delegation_reminder.py). Airgap has no read_file.
     delegation_reminder = None
-    if not airgap:
+    if not airgap and not direct:
         from loom.middleware.delegation_reminder import DelegationReminder
 
         delegation_reminder = DelegationReminder()
@@ -842,6 +1025,7 @@ def build_orchestrator(
         delegation_reminder=delegation_reminder,
         subagent_models=subagent_models,
         has_advisor=not (local_only or airgap),
+        direct=direct,
         model_string=orch_model_string,
         subagent_names=[s["name"] for s in subagents],
         mode="plan"
@@ -850,7 +1034,7 @@ def build_orchestrator(
     )
 
 
-def _todo_middleware() -> Any | None:
+def _todo_middleware(system_prompt: str = TODO_SYSTEM_PROMPT) -> Any | None:
     """``TodoListMiddleware`` carrying Loom's planning prompt.
 
     deepagents 0.7 removed it from the defaults, which silently deleted
@@ -862,7 +1046,7 @@ def _todo_middleware() -> Any | None:
     except Exception:  # pragma: no cover - langchain API drift
         return None
     try:
-        return TodoListMiddleware(system_prompt=TODO_SYSTEM_PROMPT)
+        return TodoListMiddleware(system_prompt=system_prompt)
     except TypeError:  # pragma: no cover - langchain API drift
         return TodoListMiddleware()
 

@@ -26,9 +26,12 @@ ROLES = ("explorer", "editor", "bash", "searcher", "reviewer", "general-purpose"
 
 
 def _settings(**kw):
+    # A local orchestrator would default to direct orchestration; these tests
+    # are about the delegating design, so they ask for it.
     defaults = dict(
         orchestrator="ollama/qwen3:14b",
         subagents={n: "ollama/qwen3:4b" for n in ROLES},
+        orchestration="delegate",
     )
     defaults.update(kw)
     return Settings(models=LoomConfig(**defaults))

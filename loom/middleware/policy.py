@@ -18,6 +18,7 @@ from loom.core import permissions as perm_engine
 from loom.core.permissions import Decision
 from loom.core.settings import Settings
 from loom.core.slot import Slot
+from loom.tools import sandbox
 from loom.tools.sandbox import resolve_in_sandbox
 
 try:
@@ -57,6 +58,17 @@ auto_approve_edits: Slot[bool] = Slot(False)
 
 _EDIT_TOOLS = {"write_file", "edit_file"}
 
+# File tools that can name a path, and whether they only look.
+_PATH_TOOLS = {"read_file", "ls", "glob", "grep", "write_file", "edit_file"}
+_LOOK_TOOLS = {"read_file", "ls", "glob", "grep"}
+
+# The approval prompt's subtitle for a path outside the project. The REPL keys
+# "don't ask again" on it, so a session-wide yes to edits in the project never
+# becomes a yes to edits anywhere on the machine.
+OUTSIDE_LOOK = "outside the project"
+OUTSIDE_WRITE = "outside the project — /undo can't restore it"
+OUTSIDE_REASONS = frozenset({OUTSIDE_LOOK, OUTSIDE_WRITE})
+
 
 
 
@@ -78,6 +90,10 @@ def _normalize_path_arg(args: dict, cwd: str) -> dict:
         return args
     from pathlib import Path
 
+    outside = sandbox.external_path(str(path))
+    if outside is not None:
+        # Rules for outside paths are written as absolute paths; so is this.
+        return {**args, "path": str(outside)}
     try:
         target = resolve_in_sandbox(str(path))
         rel = str(target.resolve().relative_to(Path(cwd).resolve()))
@@ -144,14 +160,27 @@ class PolicyMiddleware(AgentMiddleware):
         decision = perm_engine.check(name, args, self.settings.permissions)
         if decision is Decision.deny:
             return self._blocked(request, f"Permission denied for `{name}` by policy.")
+        reason = "requires approval"
+        outside = self._outside(name, request)
+        if outside is not None:
+            decision = perm_engine.check_outside(name, str(outside), self.settings.permissions)
+            if decision is Decision.deny:
+                return self._blocked(request, f"Permission denied for `{name}` on {outside} by policy.")
+            reason = OUTSIDE_WRITE if name in _EDIT_TOOLS else OUTSIDE_LOOK
+            # Looking inside a path already approved does not ask twice.
+            if decision is Decision.ask and name in _LOOK_TOOLS and sandbox.external_approved(outside):
+                decision = Decision.allow
         if decision is Decision.ask and not auto_approve.get():
-            if not (name in _EDIT_TOOLS and auto_approve_edits.get()):
-                approved, feedback = _normalize_confirm(confirm_callback.get()(name, args, "requires approval"))
+            # accept-edits covers edits to the project, never edits elsewhere.
+            if not (name in _EDIT_TOOLS and auto_approve_edits.get() and outside is None):
+                approved, feedback = _normalize_confirm(confirm_callback.get()(name, args, reason))
                 if not approved:
                     msg = f"User declined `{name}`."
                     if feedback:
                         msg += f" The user says to do this instead: {feedback}"
                     return self._blocked(request, msg)
+        if outside is not None:
+            sandbox.approve_external(outside)
 
         pre = hooks_engine.pre_tool_use(self.settings.hooks, name, args, self.cwd)
         if pre.blocked:
@@ -162,6 +191,15 @@ class PolicyMiddleware(AgentMiddleware):
         name, args, _ = self._extract(request)
         if name is not None:
             hooks_engine.post_tool_use(self.settings.hooks, name, args, self.cwd)
+
+    def _outside(self, name: str, request: Any) -> Any:
+        """The real path outside the project this file-tool call names, if any."""
+        if name not in _PATH_TOOLS:
+            return None
+        call = getattr(request, "call", None) or getattr(request, "tool_call", None)
+        raw = (call.get("args") if isinstance(call, dict) else None) or {}
+        path = raw.get("file_path") or raw.get("path") if isinstance(raw, dict) else None
+        return sandbox.external_path(str(path)) if path else None
 
     # --- helpers (aligned to ToolCallRequest.call = {name, args, id}) ---
     def _extract(self, request: Any) -> tuple[str | None, dict, str]:

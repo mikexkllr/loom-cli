@@ -22,12 +22,14 @@ from loom.subagents import WRITE_TOOLS, build_all_subagents
 
 
 def _config(**kw):
+    # Local orchestrator, delegating design: what these security tests pin down.
     defaults = dict(
         orchestrator="ollama/qwen3:14b",
         subagents={
             n: "ollama/qwen3:4b"
             for n in ("explorer", "editor", "bash", "searcher", "reviewer", "general-purpose", "tester")
         },
+        orchestration="delegate",
     )
     defaults.update(kw)
     return LoomConfig(**defaults)

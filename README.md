@@ -572,6 +572,51 @@ A skill is a directory with a `SKILL.md` — YAML frontmatter (`name`,
 cheap: only name + description enter the system prompt; the agent reads the
 full file when a task matches. `/skills` lists everything discovered.
 
+### Custom slash commands
+
+A markdown file is a command. Loom reads the directories Claude Code and
+opencode use, so a team's existing commands work as they are (later wins on a
+name clash, and a built-in always beats a custom one):
+
+```
+~/.claude/commands/            ~/.config/opencode/command/      ~/.loom/commands/
+<project>/.claude/commands/    <project>/.opencode/command/     <project>/.loom/commands/
+```
+
+`review.md` becomes `/review`; `git/pr.md` becomes `/git:pr`. The body is the
+prompt: `$ARGUMENTS` is everything after the name, `$1`…`$9` its words, and
+`` !`git diff --stat` `` is replaced by that command's output before the model
+sees it — run in the project root, gated by your `execute` permission rules,
+with arguments shell-quoted so they can't inject. Optional YAML frontmatter
+sets `description` (shown in `/help` and completion) and `argument-hint`.
+
+```markdown
+---
+description: Review the staged change
+---
+Review this change for bugs. Focus on $ARGUMENTS.
+
+!`git diff --cached`
+```
+
+### Shell passthrough (`!command`)
+
+A line starting with `!` runs in the project root as a shell command: output
+streams to the terminal and goes to the agent with your next message, so
+`!pytest -x` followed by "fix that" works as in Claude Code. In airgap mode
+the output stays on screen and is not sent to any model.
+
+### Files outside the project
+
+The file tools see the project root as `/`. A path the task names elsewhere on
+the machine — `/etc/nginx/nginx.conf`, a screenshot in `/tmp` — asks before
+Loom reads or writes it; approving a directory covers what is under it for the
+session. `accept-edits` does not cover an outside write, since `/undo` can't
+restore it. Rules with absolute paths decide it up front:
+`"allow": ["read_file(/etc/**)"]`, `"deny": ["write_file(~/.ssh/**)"]` (deny
+beats yolo). A real absolute path inside the project, as a shell prints it,
+is just the project file.
+
 ### Airgap mode (`--airgap` / `/airgap`)
 
 For code that must not leave the machine: local subagents do ALL file
@@ -763,7 +808,7 @@ are never constructed, so they never appear in the model's tool schema at all
 | `explorer` | local small | `ls`, `read_file`, `glob`, `grep` | read-only |
 | `editor`   | local mid   | `ls`, `read_file`, `glob`, `grep`, `write_file`, `edit_file` | write |
 | `bash`     | local mid   | `ls`, `read_file`, `glob`, `grep`, `execute` (sandboxed shell) | write |
-| `searcher` | local small | `ls`, `read_file`, `glob`, `grep`, `web_search` (optional) | read-only |
+| `searcher` | local small | `ls`, `read_file`, `glob`, `grep`, `web_fetch`, `web_search` (optional) | read-only |
 | `reviewer` | inherits `advisor` | `ls`, `read_file`, `glob`, `grep` | read-only |
 | `general-purpose` | local mid | everything except `delete` | fallback |
 | `tester`   | local mid   | `browser_*` (Playwright MCP), `ls`, `read_file`, `glob`, `grep`, `write_file` | write |
@@ -777,6 +822,22 @@ can `rm` through `execute`, which the policy gate prompts for by name).
 Parallel write agents share the working tree — there is no per-agent isolation.
 The orchestrator is told to give parallel `editor` tasks disjoint files and to
 run them one after another otherwise.
+
+**Delegate or direct.** Everything above is the *delegate* design, and it is
+what a cloud orchestrator gets: it plans and routes, the local fleet does the
+reading, editing and running at no cost. A **local** orchestrator works
+*directly* instead — it holds `ls`, `read_file`, `glob`, `grep`, `write_file`,
+`edit_file`, `execute` and `web_fetch` itself, and keeps `task` for what
+isolation is genuinely for: a broad survey whose file dumps shouldn't fill its
+context, the reviewer's independent read, the tester's browser check. When the
+orchestrator is the same model as its subagents, a delegation buys no judgment —
+only a lossy brief and another full round of reasoning; on Terminal-Bench, the
+delegating local orchestrator spent 4–16K reasoning tokens on each brief and
+timed out on tasks a single agent finished in minutes. `orchestration` in
+settings picks it: `auto` (default: direct exactly when the orchestrator is
+local), `delegate` or `direct`. Plan mode keeps a direct orchestrator to the
+read-only tools; airgap always delegates, since its point is that the
+orchestrator never sees code.
 
 **Advisor** (`consult` tool): the strongest cloud model, called on-demand at
 decision gates. It only advises — it never acts. How readily the orchestrator
@@ -804,7 +865,7 @@ manually.
 
 ## How it stays clean
 
-- **The orchestrator cannot browse** — it has no `ls`, `glob`, `grep`,
+- **A delegating orchestrator cannot browse** — it has no `ls`, `glob`, `grep`,
   `write_file`, `edit_file`, `delete` or shell tool at all. Recon, edits, and
   commands exist only inside subagents. This used to be prompt guidance
   ("delegate, don't investigate yourself"), which strong cloud models read,

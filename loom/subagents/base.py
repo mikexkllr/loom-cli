@@ -129,6 +129,9 @@ class SubagentSpec:
             fs = _filesystem_middleware(allowed, backend, model_string, config)
             if fs is not None:
                 middleware.append(fs)
+                from loom.middleware.read_window import ReadWindow
+
+                middleware.append(ReadWindow(_read_lines(model_string, config)))
             if is_local:
                 summarizer = _summarization_middleware(model, backend, model_string, config)
                 if summarizer is not None:
@@ -186,10 +189,13 @@ def _filesystem_middleware(
 
     is_local = config.is_local(model_string)
     window = config.context_window_for(model_string, default=32_768)
+    from loom.middleware.read_window import read_file_description
+
     try:
         return FilesystemMiddleware(
             backend=backend,
             tools=sorted(allowed | {"read_file"}),
+            custom_tool_descriptions={"read_file": read_file_description(_read_lines(model_string, config))},
             # A 1000-match grep or a 20K-token tool result is fine for a
             # 200K-window cloud model and fatal for a 4B local one. Scale both
             # to the window so a noisy result gets offloaded to disk instead of
@@ -203,6 +209,14 @@ def _filesystem_middleware(
     except (TypeError, ValueError) as exc:  # pragma: no cover - deepagents API drift
         telemetry.report("subagent.fs_middleware.build", exc)
         return None
+
+
+def _read_lines(model_string: str, config: LoomConfig) -> int:
+    """How many lines a `read_file` with no `limit` returns for this model."""
+    from loom.middleware.read_window import read_window_lines
+
+    is_local = config.is_local(model_string)
+    return read_window_lines(config.context_window_for(model_string, default=32_768 if is_local else 200_000))
 
 
 def _summarization_middleware(
@@ -275,7 +289,10 @@ Your contract:
 
 Paths: the project root is `/`. `src/app.py` and `/src/app.py` name the same
 file, so treat the two spellings as equivalent and never report one as a
-correction to the other. Nothing exists outside the root — there is no home
-directory and no system tree, so do not go looking in one.
+correction to the other; the real path a shell prints for it works too. For
+this task nothing exists outside the root unless the task names it: there is no
+home directory to search, so never go looking outside the project on a guess. A
+path the task does name elsewhere on the machine (`/etc/nginx/nginx.conf`,
+`/tmp/out.png`) is open to the file tools once the user approves it.
 
 """

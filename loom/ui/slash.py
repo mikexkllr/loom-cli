@@ -53,11 +53,47 @@ def dispatch(session: "Session", line: str) -> bool:
     if entry is None:
         import difflib
 
-        near = difflib.get_close_matches(name, _REGISTRY, n=1, cutoff=0.6)
+        from loom.core import commands as custom
+
+        found = custom.discover(session.cwd)
+        if name in found:
+            return run_custom(session, found[name], args)
+        near = difflib.get_close_matches(name, [*_REGISTRY, *found], n=1, cutoff=0.6)
         hint = f"did you mean [loom.warp]/{near[0]}[/loom.warp]?" if near else "try [loom.warp]/help[/loom.warp]"
         render.note(session.console, f"unknown command /{name} — {hint}", kind="warn")
         return True
     return entry[1](session, args)
+
+
+def run_custom(session: "Session", cmd, args: str) -> bool:
+    """Expand a custom command's template and send it as this turn's prompt.
+
+    ``!`…``` substitutions go through the same permission rules as the agent's
+    own ``execute``: a deny rule refuses them, an ask rule asks (unless yolo),
+    because a command file can come from a repository the user just cloned.
+    """
+    from loom.core import commands as custom
+    from loom.core import permissions as perm_engine
+    from loom.core.permissions import Decision
+
+    def shell(command: str) -> str | None:
+        decision = perm_engine.check("execute", {"command": command}, session.settings.permissions)
+        if decision is Decision.deny:
+            render.note(session.console, f"/{cmd.name}: `{escape(command)}` denied by policy", kind="warn")
+            return None
+        if decision is Decision.ask and not session.yolo:
+            if not render.confirm(session.console, f"/{cmd.name} wants to run `{escape(command)}` — run it?", default=False):
+                return None
+        return custom.run_shell(command, session.cwd)
+
+    prompt = custom.expand(cmd, args, shell)
+    if not prompt:
+        render.note(session.console, f"/{cmd.name} expanded to nothing — {escape(str(cmd.source))}", kind="warn")
+        return True
+    reply = session.run_turn(prompt)
+    if session.plan and reply and not session._interrupted:
+        session.offer_plan_execution()
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -82,8 +118,22 @@ def _help(session: "Session", args: str) -> bool:
         ]
         console.print(render.kv(rows, key_style="loom.warp", justify="left"))
         console.print()
+    from loom.core import commands as custom
+
+    found = custom.discover(session.cwd)
+    if found:
+        render.rule(console, "custom")
+        rows = []
+        for name, cmd in sorted(found.items()):
+            hint = f" {cmd.argument_hint}" if cmd.argument_hint else ""
+            label = Text(cmd.description or "", style="loom.text")
+            label.append(f"  {cmd.origin}", style="loom.muted")
+            rows.append((f"/{name}{hint}", label))
+        console.print(render.kv(rows, key_style="loom.warp", justify="left"))
+        console.print()
     render.note(
         console,
+        f"[loom.warp]!cmd[/loom.warp] runs a shell command {g.dot} "
         f"type anything else to send it to the orchestrator {g.dot} "
         f"[loom.warp]@file[/loom.warp] pulls a file into context {g.dot} "
         f"[loom.warp]shift+tab[/loom.warp] cycles modes",

@@ -95,9 +95,13 @@ class Session:
         airgap=False,
         accept_edits=False,
         advisor_threshold: str | None = None,
+        headless: bool = False,
     ) -> None:
         self.settings = settings
         self.cwd = Path(cwd).resolve()
+        # Nobody at the keyboard (`loom "task"`): the agent is told a question
+        # would end the task.
+        self.headless = headless
         self.plan = plan
         self.local_only = local_only
         self.yolo = yolo
@@ -151,6 +155,8 @@ class Session:
         self.checkpointer, self.durable = sessions_mod.make_checkpointer(self.cwd)
         self.tracker = UsageTracker(settings.models)
         self.pending_context: str | None = None  # summary injected after /compact
+        # `!cmd` runs the user typed since the last turn, sent with the next one.
+        self.pending_shell: list[str] = []
         self._memory_sent = False
         sandbox.set_root(self.cwd)
 
@@ -207,6 +213,7 @@ class Session:
     def reset(self) -> None:
         self.messages = []
         self._memory_sent = False
+        self.pending_shell = []
         # New thread_id => the checkpointer's prior state is no longer referenced.
         self.thread_id = sessions_mod.new_thread_id()
 
@@ -234,6 +241,7 @@ class Session:
                 advisor_threshold=self.advisor_threshold,
                 cwd=str(self.cwd),
                 checkpointer=self.checkpointer,
+                headless=self.headless,
             )
             # Price and classify against what the fleet is really running on:
             # a role rerouted to the cloud fallback is billed as that model,
@@ -313,8 +321,66 @@ class Session:
         if self.pending_context:
             parts.append(f"[Summary of the compacted earlier conversation]\n{self.pending_context}")
             self.pending_context = None
+        if self.pending_shell:
+            parts.extend(self.pending_shell)
+            self.pending_shell = []
         parts.append(self._with_mentions(text))
         return "\n\n".join(parts)
+
+    def run_shell_line(self, command: str) -> None:
+        """``!cmd``: run a command in the project root, as the user's own shell.
+
+        Not gated by the permission rules — the user typed it, exactly as they
+        would in a terminal. Its output is shown as it arrives and, like Claude
+        Code's bash mode, sent with the next prompt so the agent can see what
+        the user just saw. Except in airgap: `!cat src/x.py` is raw source, and
+        the airgapped orchestrator is a cloud model.
+        """
+        import subprocess
+
+        if not command:
+            render.note(self.console, "type a command after `!`, e.g. !git status", kind="tip")
+            return
+        chunks: list[str] = []
+        try:
+            proc = subprocess.Popen(  # noqa: S602 — the user's own command line
+                command,
+                shell=True,
+                cwd=str(self.cwd),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                text=True,
+                errors="replace",
+            )
+        except OSError as exc:
+            render.note(self.console, f"could not run: {escape(str(exc))}", kind="bad")
+            return
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                chunks.append(line)
+                self.console.print(Text(line.rstrip("\n"), style="loom.text"), highlight=False)
+            code = proc.wait()
+        except KeyboardInterrupt:
+            proc.kill()
+            proc.wait()
+            render.note(self.console, "interrupted", kind="warn")
+            code = 130
+        if code:
+            render.note(self.console, f"exit code {code}", kind="warn")
+        if self.airgap:
+            render.note(self.console, "airgap: this output stays on screen, not in the conversation", kind="tip")
+            return
+        output = "".join(chunks)
+        limit = 20_000
+        if len(output) > limit:
+            output = output[-limit:]
+            output = f"[… first part cut; last {limit} characters]\n{output}"
+        status = "" if not code else f" (exit code {code})"
+        self.pending_shell.append(
+            f"[The user ran `{command}` in the project root{status}. Output:]\n{output.rstrip() or '(no output)'}"
+        )
 
     def _with_mentions(self, text: str) -> str:
         """``text`` with its ``@file`` mentions attached — except in airgap.
@@ -633,14 +699,22 @@ class Session:
         render.note(self.console, f"loop ended after {max_iters} iterations without completing", kind="warn")
 
     # ----- approval prompt with diff preview (Claude Code-style selector) -----
+    @staticmethod
+    def _allow_key(tool_name: str, reason: str) -> str:
+        """What "don't ask again" remembers. A yes to `edit_file` in the project
+        must not become a yes to `edit_file` on `~/.bashrc`, so a path outside
+        the project is remembered separately."""
+        return f"{tool_name} outside the project" if reason in policy.OUTSIDE_REASONS else tool_name
+
     def _confirm(self, tool_name: str, tool_input: dict, reason: str) -> "bool | tuple[bool, str]":
-        if tool_name in self.session_allowed:
+        if self._allow_key(tool_name, reason) in self.session_allowed:
             return True
         with self._draw_lock:
             return self._confirm_locked(tool_name, tool_input, reason)
 
     def _confirm_locked(self, tool_name: str, tool_input: dict, reason: str) -> "bool | tuple[bool, str]":
-        if tool_name in self.session_allowed:  # approved while we waited on the lock
+        allow_key = self._allow_key(tool_name, reason)
+        if allow_key in self.session_allowed:  # approved while we waited on the lock
             return True
         self.weave.end_block()
         g = ink(self.console)
@@ -673,7 +747,7 @@ class Session:
             self.console,
             [
                 ("1", "yes", ""),
-                ("2", "yes, and don't ask again", f"{tool_name} {g.dot} this session"),
+                ("2", "yes, and don't ask again", f"{allow_key} {g.dot} this session"),
                 ("3", "no", "and tell Loom what to do instead"),
             ],
         )
@@ -682,7 +756,7 @@ class Session:
         except (EOFError, KeyboardInterrupt):
             return False
         if choice == "2":
-            self.session_allowed.add(tool_name)
+            self.session_allowed.add(allow_key)
             return True
         if choice == "3":
             try:
@@ -701,8 +775,12 @@ class Session:
         if not path:
             return None
         try:
-            target = sandbox.resolve_in_sandbox(str(path))
-            display_path = target.relative_to(self.cwd)
+            outside = sandbox.external_path(str(path))
+            if outside is not None:
+                target, display_path = outside, str(outside).lstrip("/")
+            else:
+                target = sandbox.resolve_in_sandbox(str(path))
+                display_path = target.relative_to(self.cwd)
         except Exception:
             return None
         if tool_name == "edit_file":
@@ -1631,6 +1709,12 @@ def run(
 
         line = (line or "").strip()
         if not line:
+            continue
+        if line.startswith("!"):
+            try:
+                session.run_shell_line(line[1:].strip())
+            except Exception as exc:
+                _report_crash(session, exc, "!")
             continue
         if line.startswith("/"):
             try:

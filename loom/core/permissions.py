@@ -52,6 +52,7 @@ _SPECIFIER_FIELD = {
     "grep_tool": "pattern",
     "grep": "pattern",
     "web_search": "query",
+    "web_fetch": "url",
 }
 
 
@@ -289,3 +290,42 @@ def check(tool_name: str, tool_input: dict | None, permissions: Permissions) -> 
     if _matches_any_command(permissions.ask, tool_name, tool_input):
         return Decision.ask
     return Decision(permissions.default_mode)
+
+
+# ---------------------------------------------------------------------------
+# Paths outside the project
+# ---------------------------------------------------------------------------
+#
+# A file tool aimed outside the project (`/etc/nginx/nginx.conf`, `/tmp/x.png`)
+# is never decided by the rules written for the project. `allow: ["read_file"]`
+# and the always-allowed `ls`/`glob`/`grep` were written with the project in
+# mind, and quietly extending them to the whole machine would turn a sandbox
+# into a suggestion. So an outside path asks, unless a rule names it by its
+# absolute path — `allow: ["read_file(/tmp/**)"]`, `deny: ["*(~/.ssh/**)"]` —
+# and a deny still wins. Yolo answers the ask, as it does every other one.
+
+
+def _names_outside(rule: str, tool_name: str, path: str) -> bool:
+    rule = rule.strip()
+    if "(" not in rule or not rule.endswith(")"):
+        return False
+    name, spec = rule[:-1].split("(", 1)
+    spec = spec.strip()
+    if not spec.startswith(("/", "~")):
+        return False
+    if not (name.strip() in ("*", tool_name) or fnmatch.fnmatch(tool_name, name.strip())):
+        return False
+    import os
+
+    spec = os.path.expanduser(spec)
+    return fnmatch.fnmatch(path, spec) or (spec.endswith("/**") and path == spec[:-3])
+
+
+def check_outside(tool_name: str, path: str, permissions: Permissions) -> Decision:
+    """The decision for a file tool reaching ``path``, a real path outside the
+    project. Only rules naming an absolute path apply; anything else asks."""
+    if any(_names_outside(r, tool_name, path) for r in permissions.deny):
+        return Decision.deny
+    if any(_names_outside(r, tool_name, path) for r in permissions.allow):
+        return Decision.allow
+    return Decision.ask

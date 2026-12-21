@@ -65,6 +65,20 @@ class LoomConfig(BaseModel):
     advisor_threshold: str = "medium"
     max_nesting_depth: int = 2
 
+    # How the orchestrator works.
+    #   "delegate"  it routes every read, edit and command to subagents and
+    #               holds only `task`, `write_todos`, a confirming `read_file`
+    #               and `consult`: what keeps a cloud orchestrator's context
+    #               clean and its bill small.
+    #   "direct"    it holds the file and shell tools itself and delegates only
+    #               recon that would flood its context, parallel slices and
+    #               browser journeys. A local orchestrator is the same model as
+    #               its subagents, so a hop buys no judgment — only latency and
+    #               a lossy brief.
+    #   "auto"      direct when the orchestrator runs on this machine, delegate
+    #               when it runs in the cloud.
+    orchestration: str = "auto"
+
     # ----- validation -----
 
     @model_validator(mode="before")
@@ -89,6 +103,20 @@ class LoomConfig(BaseModel):
         if v not in allowed:
             raise ValueError(f"advisor_threshold must be one of {allowed}, got {v!r}")
         return v
+
+    @field_validator("orchestration")
+    @classmethod
+    def _valid_orchestration(cls, v: str) -> str:
+        allowed = ("auto", "delegate", "direct")
+        if v not in allowed:
+            raise ValueError(f"orchestration must be one of {', '.join(allowed)}, got {v!r}")
+        return v
+
+    def orchestrates_directly(self, orchestrator_model: str) -> bool:
+        """Whether an orchestrator on ``orchestrator_model`` holds the tools itself."""
+        if self.orchestration == "auto":
+            return self.is_local(orchestrator_model)
+        return self.orchestration == "direct"
 
     @field_validator("compaction_threshold", "escalation_threshold")
     @classmethod

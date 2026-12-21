@@ -137,10 +137,14 @@ def test_the_root_convention_says_both_spellings_are_one_file():
 
 
 def test_the_root_convention_rules_out_the_wider_filesystem():
-    """The invented `/home/user` grep cost a tool call and returned nothing."""
+    """The invented `/home/user` grep cost a tool call and returned nothing.
+
+    Paths a task names outside the project are reachable now (with approval),
+    so the rule is "never on a guess", not "nothing exists"."""
     preamble = _flat(ISOLATION_PREAMBLE)
-    assert "Nothing exists outside the root" in preamble
+    assert "nothing exists outside the root unless the task names it" in preamble
     assert "no home directory" in preamble
+    assert "on a guess" in preamble
 
 
 def test_the_orchestrator_is_told_the_root_whenever_it_can_read():

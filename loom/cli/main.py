@@ -321,6 +321,7 @@ def _run_task(
         airgap=airgap,
         accept_edits=accept_edits,
         advisor_threshold=advisor_threshold,
+        headless=True,
     )
 
     try:

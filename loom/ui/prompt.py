@@ -153,7 +153,14 @@ def make_prompt_session(session=None):
 
     history_file = settings_mod.cfg.USER_CONFIG_DIR / "history"
     history_file.parent.mkdir(parents=True, exist_ok=True)
-    completer = WordCompleter([f"/{name}" for name in slash._REGISTRY], sentence=True)
+    from loom.core import commands as custom
+
+    names = [*slash._REGISTRY]
+    try:
+        names += [n for n in custom.discover(session.cwd if session is not None else ".") if n not in names]
+    except Exception:
+        pass  # a broken command file must not cost the user their prompt
+    completer = WordCompleter([f"/{name}" for name in names], sentence=True)
     kb = KeyBindings()
     if session is not None:
 
