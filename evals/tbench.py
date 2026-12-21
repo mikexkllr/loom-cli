@@ -124,6 +124,10 @@ BENCHES = {
         "broken": {
             "qemu-alpine-ssh": "tests/test.sh apt-installs curl; the Debian security mirror 404s "
             "those package versions (2026-11-19), so the grader dies before testing anything",
+            "qemu-startup": "QEMU cannot run in this host's x86 containers: every launch dies with "
+            "\"rosetta error: Unimplemented syscall number 282\" (Apple-silicon Docker emulates "
+            "x86 through Rosetta); OpenCode's and Claude Code's installers also 404 on the Debian "
+            "security mirror for nodejs (2026-12-21)",
         },
         # Published numbers for the same models (fetched 2026-11-19; see README.md).
         "published": [
@@ -436,6 +440,11 @@ def cmd_report(_args) -> int:
     (RESULTS / "results.json").write_text(json.dumps(rows, indent=2, default=str))
     cloud = {c: t for c, t in rows.items() if not _is_local_config(c)}
     local = {c: t for c, t in rows.items() if _is_local_config(c)}
+    # Every local call went to the Splash server, whatever a harness thinks it
+    # cost: Claude Code prices its calls as Anthropic's from the model name.
+    claimed = {c: sum(r["cost"] or 0 for r in t.values()) for c, t in local.items()}
+    local = {c: {task: {**r, "cost": 0.0} for task, r in t.items()} for c, t in local.items()}
+    priced = [f"{c} (${v:.2f})" for c, v in claimed.items() if v]
     lines = [f"# {BENCHES[BENCH]['title']} — Loom vs reference harnesses ({date.today()})", ""]
     if cloud:
         lines += _tables(cloud, meta, cost_note=[
@@ -452,7 +461,17 @@ def cmd_report(_args) -> int:
                   "load). Tasks: `--tasks local` — all easy tasks plus a seeded sample of "
                   "medium ones a local model can finish inside the official timeout. "
                   "One trial per task, so a single task's result is noisy; read the totals.", ""]
-        lines += _tables(local, meta, cost_note=["Nothing here is billed: every call ran on the local model."])
+        seen = {t for c in local.values() for t in c}
+        lines += _tables(local, meta, cost_note=[
+            "Nothing here is billed: every call ran on the local model."
+            + (f" The harnesses' own cost lines — {', '.join(priced)} — price those calls "
+               "as cloud calls from the model name." if priced else ""),
+            "",
+            "`loom-local-before` is Loom before direct orchestration, stopped after its "
+            "first tasks: a local orchestrator that only delegated.",
+            "",
+            *[f"- Excluded `{t}`: {why}" for t, why in BROKEN_TASKS.items() if t in seen],
+        ])
     lines += ["", "## Published numbers, same models", "",
               "| Harness | Model | Benchmark | Score | Source type |", "|---|---|---|---|---|"]
     for h, m, b, s, t in PUBLISHED:

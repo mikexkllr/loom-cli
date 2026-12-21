@@ -661,6 +661,23 @@ checkout into each task container; `evals/tbench.py` runs Loom and reference
 harnesses on the same models and writes `evals/results/<bench>/REPORT.md`. See
 [evals/README.md](evals/README.md).
 
+Fully local, every harness on one Qwen4-35B-A3B served by Splash on a Mac, at
+the same time and under the same load (15 tasks, one trial each):
+
+| Harness | Passed | Median time on a pass | Billed |
+|---|---|---|---|
+| Loom (direct orchestration) | 10 / 15 | 2.6 min | $0 |
+| OpenCode | 9 / 15 | 2.7 min | $0 |
+| Claude Code | 10 / 15 | 4.6 min | $0 |
+
+On the 9 tasks all three passed, Loom was fastest on 6 and took 30.8 minutes
+in all, against 30.9 for OpenCode and 41.6 for Claude Code. One trial per task
+is noisy: read it as "on par, and quick", not as a ranking. The delegating
+design Loom used before scored 1 of its first 3 tasks, timing out where
+OpenCode finished in minutes. That is why a local orchestrator now works
+directly. Per-task results are in
+[evals/results/tb21/REPORT.md](evals/results/tb21/REPORT.md).
+
 ### One-shot
 
 ```bash

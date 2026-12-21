@@ -15,8 +15,11 @@
   another full round of reasoning: on Terminal-Bench 2.1 with every role on one
   local Splash model the delegating orchestrator wrote 4–16K reasoning tokens
   per brief, its subagents re-discovered the environment, and it ran out the
-  15-minute clock on tasks opencode solved in 4½. Plan mode keeps a direct
-  orchestrator read-only; airgap never goes direct (its point is the
+  15-minute clock on tasks opencode solved in 4½. Measured again with direct
+  orchestration, every harness on the same local model at the same time:
+  Loom passed 10 of 15 tasks, Claude Code 10 and OpenCode 9. On the 9 all three
+  passed, Loom was fastest on 6 (30.8 minutes in all, against 30.9 and 41.6).
+  Plan mode keeps a direct orchestrator read-only; airgap never goes direct (its point is the
   orchestrator never seeing code); a cloud orchestrator still delegates.
 
 - **Custom slash commands, Claude Code- and opencode-compatible.** Markdown
@@ -141,9 +144,9 @@
   keeps `settings.json`, `skills/` and `commands/` visible for committing. A
   `.gitignore` you already put there is left alone.
 
-- **`loom -p`/one-shot runs are told nobody will answer a question**, so the
-  agent states its assumption and carries on instead of ending the turn with
-  "should I…?".
+- **One-shot runs (`loom "task"`) are told nobody will answer a
+  question**, so the agent states its assumption and carries on instead of
+  ending the turn with "should I…?".
 
 - `artifact_offload_tokens` is now read: it is the floor of every role's
   tool-result offload threshold (the default, 2000, is what the code hardcoded).

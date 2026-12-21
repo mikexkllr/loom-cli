@@ -1,17 +1,18 @@
-# Terminal-Bench 2.1 — Loom vs reference harnesses (2026-11-19)
+# Terminal-Bench 2.1 — Loom vs reference harnesses (2026-12-21)
 
-| Config | Graded | Passed | Pass rate | Hit timeout | Ungraded (infra) | Cloud cost | Median agent time |
-|---|---|---|---|---|---|---|---|
-| loom-cloud-fixed | 10 | 8 | 80% | 3 | 1 | $10.53 | 15.0 min |
-| loom-cloud | 11 | 7 | 64% | 3 | 0 | $8.91 | 8.1 min |
-| loom-hybrid | 11 | 3 | 27% | 8 | 0 | $0.83 | 15.0 min |
-| terminus-argon | 11 | 3 | 27% | 7 | 0 | $0.55 | 15.0 min |
+| Config | Graded | Passed | Pass rate | Hit timeout | Ungraded (infra) | Cloud cost | Median agent time | Median time, passed |
+|---|---|---|---|---|---|---|---|---|
+| loom-cloud-fixed | 10 | 8 | 80% | 3 | 1 | $10.53 | 15.0 min | 5.4 min |
+| loom-cloud | 11 | 7 | 64% | 3 | 0 | $8.91 | 8.1 min | 6.6 min |
+| loom-hybrid | 11 | 3 | 27% | 8 | 0 | $0.83 | 15.0 min | 6.7 min |
+| terminus-argon | 11 | 3 | 27% | 7 | 0 | $0.55 | 15.0 min | 11.4 min |
 
 Loom cost: every cloud call in the trial's usage log, priced with Loom's table (Gemini 4 Argon at list $4/$20 per MTok, cached input 95% off) — includes trials the timeout killed. Terminus cost: LiteLLM's own estimate, which omits Gemini's thinking tokens.
 
 - Excluded `qemu-alpine-ssh`: tests/test.sh apt-installs curl; the Debian security mirror 404s those package versions (2026-11-19), so the grader dies before testing anything
+- Excluded `qemu-startup`: QEMU cannot run in this host's x86 containers: every launch dies with "rosetta error: Unimplemented syscall number 282" (Apple-silicon Docker emulates x86 through Rosetta); OpenCode's and Claude Code's installers also 404 on the Debian security mirror for nodejs (2026-12-21)
 
-## Per task
+### Per task
 
 | Task | Difficulty | loom-cloud-fixed | loom-cloud | loom-hybrid | terminus-argon |
 |---|---|---|---|---|---|
@@ -27,6 +28,44 @@ Loom cost: every cloud call in the trial's usage log, priced with Loom's table (
 | qemu-alpine-ssh | medium | ⚠️ NonZeroAgentExitCodeError | ❌ 2m | ⚠️ NonZeroAgentExitCodeError | ❌ 15m AgentTimeoutError |
 | torch-pipeline-parallelism | hard | ❌ 15m AgentTimeoutError | ❌ 15m AgentTimeoutError | ❌ 178m AgentTimeoutError | ❌ 15m AgentTimeoutError |
 | vulnerable-secret | medium | ⚠️ NetworkConnectionError | ❌ 0m | ❌ 0m | ❌ 15m AgentTimeoutError |
+
+## Local only: every harness on unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M (Splash)
+
+One local model on this Mac behind every harness, the same 256K context each, run at the same time against the same server (so under the same load). Tasks: `--tasks local` — all easy tasks plus a seeded sample of medium ones a local model can finish inside the official timeout. One trial per task, so a single task's result is noisy; read the totals.
+
+| Config | Graded | Passed | Pass rate | Hit timeout | Ungraded (infra) | Cloud cost | Median agent time | Median time, passed |
+|---|---|---|---|---|---|---|---|---|
+| claude-local | 15 | 10 | 67% | 5 | 0 | $0.00 | 7.0 min | 4.6 min |
+| loom-local-before | 3 | 1 | 33% | 2 | 0 | $0.00 | 15.0 min | 15.0 min |
+| loom-local-direct | 15 | 10 | 67% | 3 | 0 | $0.00 | 4.6 min | 2.6 min |
+| opencode-local | 15 | 9 | 60% | 5 | 0 | $0.00 | 4.5 min | 2.7 min |
+
+Nothing here is billed: every call ran on the local model. The harnesses' own cost lines — claude-local ($5.30) — price those calls as cloud calls from the model name.
+
+`loom-local-before` is Loom before direct orchestration, stopped after its first tasks: a local orchestrator that only delegated.
+
+- Excluded `qemu-startup`: QEMU cannot run in this host's x86 containers: every launch dies with "rosetta error: Unimplemented syscall number 282" (Apple-silicon Docker emulates x86 through Rosetta); OpenCode's and Claude Code's installers also 404 on the Debian security mirror for nodejs (2026-12-21)
+
+### Per task
+
+| Task | Difficulty | claude-local | loom-local-before | loom-local-direct | opencode-local |
+|---|---|---|---|---|---|
+| chess-best-move | medium | ✅ 9m | ❌ 15m AgentTimeoutError | ✅ 14m | ✅ 4m |
+| cobol-modernization | easy | ❌ 15m AgentTimeoutError | ✅ 15m AgentTimeoutError | ❌ 15m AgentTimeoutError | ❌ 15m AgentTimeoutError |
+| fix-git | easy | ✅ 3m | ❌ 5m | ✅ 1m | ✅ 3m |
+| gcode-to-text | medium | ❌ 15m AgentTimeoutError | — | ❌ 15m AgentTimeoutError | ❌ 15m AgentTimeoutError |
+| largest-eigenval | medium | ❌ 15m AgentTimeoutError | — | ❌ 15m AgentTimeoutError | ❌ 15m AgentTimeoutError |
+| modernize-scientific-stack | medium | ✅ 1m | — | ✅ 1m | ✅ 4m |
+| multi-source-data-merger | medium | ✅ 6m | — | ✅ 1m | ✅ 2m |
+| openssl-selfsigned-cert | medium | ✅ 4m | — | ❌ 1m | ❌ 2m |
+| overfull-hbox | easy | ❌ 12m AgentTimeoutError | — | ❌ 5m | ❌ 13m AgentTimeoutError |
+| polyglot-c-py | medium | ✅ 7m | — | ✅ 5m | ✅ 7m |
+| prove-plus-comm | easy | ✅ 1m | — | ✅ 1m | ✅ 2m |
+| qemu-startup | medium | ⚠️ NonZeroAgentExitCodeError | — | ❌ 6m | ⚠️ NonZeroAgentExitCodeError |
+| regex-log | medium | ✅ 5m | — | ✅ 3m | ✅ 4m |
+| sqlite-with-gcov | medium | ✅ 7m | — | ✅ 6m | ✅ 2m |
+| tune-mjcf | medium | ❌ 15m AgentTimeoutError | — | ✅ 13m | ❌ 15m AgentTimeoutError |
+| vulnerable-secret | medium | ✅ 4m | — | ✅ 1m | ✅ 3m |
 
 ## Published numbers, same models
 
