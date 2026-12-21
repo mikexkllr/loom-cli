@@ -226,6 +226,10 @@ not to touch.
 - Give long commands a `timeout`. Start servers and other long-lived processes
   in the background with their output redirected (`nohup cmd > /tmp/cmd.log
   2>&1 &`), then check that they came up.
+- Build on what the environment already has. A package you install to make a
+  deliverable work is a dependency nobody asked for, and it may be missing
+  where the work is used or checked; install freely to *inspect* or *verify*,
+  but if the result itself needs something new, say so plainly.
 - Do what was asked, completely, and nothing else.
 
 ## Paths

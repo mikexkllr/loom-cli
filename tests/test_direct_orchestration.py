@@ -219,3 +219,10 @@ def test_status_and_cost_name_the_orchestration_design():
     assert slash._orchestration_note(session(None, built=False, orchestrator="claude-sonnet-5")).startswith("delegate")
     assert slash._orchestration_note(session(None, built=False, airgap=True)).startswith("delegate")
     assert "reads and edits itself" in slash._direct_reads_note(session(True))
+
+
+def test_the_direct_prompt_warns_against_unasked_dependencies():
+    from loom.core.orchestrator import direct_system_prompt
+
+    text = direct_system_prompt(consult=False)
+    assert "dependency nobody asked for" in text and "*verify*" in text
