@@ -813,12 +813,41 @@ def doctor(
     render.note(console, "every configured model answered", kind="good")
 
 
+def _update_splash() -> None:
+    """Offer a newer Splash when one is installed. Never fails `loom update`.
+
+    Runs before Loom's own update on purpose: swapping in a new Loom binary is
+    the last thing that process does (see ``update.apply``), so anything after
+    it would never run.
+    """
+    from loom.core import splash_setup
+    from loom.ui import onboarding
+
+    if splash_setup.installed_version() is None:
+        return
+    console.print("[loom.warp]checking[/loom.warp] latest Splash release …")
+    info = splash_setup.update_info(use_cache=False)
+    if info.latest is None:
+        render.note(console, "couldn't reach GitHub to check for a newer Splash", kind="warn")
+        return
+    if not info.available:
+        console.print(f"[loom.good]✓ Splash {info.installed} is up to date[/loom.good]")
+        return
+    try:
+        onboarding.offer_splash_upgrade(console, info)
+    except (KeyboardInterrupt, EOFError):
+        console.print()
+        render.note(console, "Splash update skipped — /splash update any time")
+
+
 @app.command("update")
 def update() -> None:
     """Check for and install a newer build (frozen binary installs only —
-    source installs get a `git pull && uv sync` hint instead)."""
+    source installs get a `git pull && uv sync` hint instead). Splash, when it
+    is installed, is offered its own update first."""
     from loom.core import update as update_mod
 
+    _update_splash()
     if not update_mod.is_frozen():
         console.print(
             "[loom.warn]running from source[/loom.warn] — update with:\n"

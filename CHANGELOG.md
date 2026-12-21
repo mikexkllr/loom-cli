@@ -22,6 +22,22 @@
   Verified end to end against a live Splash server: a `--local-only` fix-and-test
   task ran 14 model calls, all local, all counted.
 
+- **Loom installs and updates Splash.** On a Mac Splash can run on (Apple M3
+  or newer, macOS 26.4+ — read from `sysctl` and the OS, never guessed from
+  "arm64"), the setup wizard offers `brew install incoai/tap/splash` before it
+  asks about Ollama, with the command in the question; elsewhere it doesn't
+  mention Splash at all, and without Homebrew it points at the desktop app.
+  Updates come from Splash's GitHub releases, checked at most once a day: a
+  Splash fleet gets a one-line notice at startup, `loom update` offers the
+  upgrade (before replacing its own binary, which is the last thing that
+  process does), `/doctor` lists it from the cached check without going to the
+  network, and `/splash install` / `/splash update` do either on demand. The
+  upgrade runs `brew update` first — without it Homebrew calls a stale tap
+  "already installed" — and, while a Splash server is running out of the
+  Cellar, holds back Homebrew's cleanup, which would delete the files that
+  server executes from; Loom then says to restart it and `brew cleanup splash`.
+  A tap that lags the release is reported as such, not as success.
+
 - **A splash screen.** Every interactive session opens with the loom weaving
   itself — the `/about` animation at half length, about a second. Any key skips
   it (and is swallowed, not typed into the prompt); it only plays on a

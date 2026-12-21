@@ -180,7 +180,7 @@ def checkup(console: Console, settings: Settings, root: str | Path = ".") -> Non
 
 def _splash_rows(console: Console, config, splash_ids: list[str], ollama_status) -> list:
     """Doctor rows for the Splash server the config routes roles to."""
-    from loom.core import splash
+    from loom.core import splash, splash_setup
     from loom.core.local_pool import build_pool, plan_local_roles
 
     sst = splash.status(config)
@@ -192,6 +192,14 @@ def _splash_rows(console: Console, config, splash_ids: list[str], ollama_status)
         window = sst.context.get(serving)
         detail = f"serving {serving} @ {sst.endpoint}" + (f" · {window // 1024}K context" if window else "")
         rows = [_row(console, True, "splash", detail)]
+    # Offline on purpose: doctor reports what the last release check learnt
+    # and never waits on GitHub itself.
+    info = splash_setup.update_info(refresh=False)
+    if info.available:
+        rows.append(
+            _row(console, None, "splash update", f"{info.latest} available (you have {info.installed}) — /splash update")
+        )
+    if sst.running:
         missing = [m for m in splash_ids if not splash.is_served(m, sst.models)]
         if not missing:
             return rows

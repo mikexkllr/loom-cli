@@ -1413,6 +1413,35 @@ def _opening(session: Session) -> None:
     )
 
 
+def _maybe_note_splash_update(session: Session) -> None:
+    """One line when the Splash this fleet runs on has a newer release.
+
+    Only for a config that routes a role to Splash — nobody else needs to hear
+    about it — and from a check made at most once a day. A note, never a
+    question: the session someone just opened is not the moment to make them
+    decide about upgrading an engine; `/splash update` is.
+    """
+    from loom.core import splash_setup
+    from loom.core.model_router import resolve
+
+    config = session.settings.models
+    if not any(m and resolve(m).provider == "splash" for m in config.all_models().values()):
+        return
+    try:
+        if splash_setup.installed_version() is None:
+            return
+        info = splash_setup.update_info()
+    except Exception:
+        return  # a release check must never stand between someone and their prompt
+    if info.available:
+        render.note(
+            session.console,
+            f"Splash {info.latest} is out (you have {info.installed}) {ink(session.console).dot} "
+            f"[loom.warp]/splash update[/loom.warp]",
+            kind="tip",
+        )
+
+
 def _setup_hint(session: Session) -> None:
     """First-run guidance when the configured roles have no way to run.
 
@@ -1583,6 +1612,7 @@ def run(
     )
     _opening(session)
     _maybe_run_onboarding(session)
+    _maybe_note_splash_update(session)
     # After onboarding, never before: the wizard is where consent is given, and
     # activating a reporter that the user is one prompt away from declining
     # would be the one bug this feature cannot afford.

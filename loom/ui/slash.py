@@ -529,10 +529,11 @@ def _ollama(session: "Session", args: str) -> bool:
     return True
 
 
-@command("splash", "Splash status (Apple silicon); `/splash serve [model]` starts the server")
+@command("splash", "Splash status (Apple silicon); `/splash install`, `/splash update`, `/splash serve [model]`")
 def _splash(session: "Session", args: str) -> bool:
-    from loom.core import splash
+    from loom.core import splash, splash_setup
     from loom.core.model_router import resolve
+    from loom.ui import onboarding
 
     console = session.console
     cfg = session.settings.models
@@ -540,14 +541,31 @@ def _splash(session: "Session", args: str) -> bool:
         dict.fromkeys(resolve(m).name for m in cfg.all_models().values() if m and resolve(m).provider == "splash")
     )
     verb, _, rest = args.strip().partition(" ")
+    if verb == "install":
+        if splash_setup.installed_version() is not None:
+            render.note(console, f"Splash {splash_setup.installed_version()} is already installed", kind="good")
+            onboarding.offer_splash_upgrade(console)
+        elif onboarding.ensure_splash(console):
+            render.note(console, "next: [loom.warp]/splash serve <model>[/loom.warp], or /setup to put roles on it", kind="tip")
+        return True
+    if verb == "update":
+        info = splash_setup.update_info(use_cache=False)
+        if info.installed is None:
+            render.note(console, "Splash isn't installed — [loom.warp]/splash install[/loom.warp]", kind="warn")
+        elif info.latest is None:
+            render.note(console, "couldn't reach GitHub to check for a newer Splash", kind="warn")
+        elif not info.available:
+            render.note(console, f"Splash {info.installed} is the latest", kind="good")
+        else:
+            onboarding.offer_splash_upgrade(console, info)
+        return True
     if verb == "serve":
         model_id = rest.strip() or (wanted[0] if wanted else "")
         if not model_id:
             render.note(console, "usage: [loom.warp]/splash serve <model>[/loom.warp], e.g. "
                         f"{escape(splash.RECOMMENDED[1].model_id)}", kind="tip")
             return True
-        if not splash.status(cfg).installed:
-            render.note(console, splash.INSTALL_HINT, kind="bad")
+        if not splash.status(cfg).installed and not onboarding.ensure_splash(console):
             return True
         with render.Working(console, f"starting Splash with {escape(model_id)}"):
             ready = splash.serve(model_id, cfg.splash_endpoint)
@@ -563,13 +581,22 @@ def _splash(session: "Session", args: str) -> bool:
         return True
 
     st = splash.status(cfg)
+    if st.installed:
+        info = splash_setup.update_info()
+        if info.available:
+            render.note(
+                console,
+                f"Splash {info.latest} is out (you have {info.installed}) — [loom.warp]/splash update[/loom.warp]",
+                kind="warn",
+            )
     if not st.running:
         if not st.installed:
             render.note(console, splash.INSTALL_HINT, kind="bad")
-        else:
-            render.note(console, f"no Splash server at {st.endpoint}", kind="bad")
-            if wanted:
-                render.note(console, escape(splash.serve_hint(wanted[0], st.endpoint)), kind="tip")
+            render.note(console, "[loom.warp]/splash install[/loom.warp] does it with Homebrew", kind="tip")
+            return True
+        render.note(console, f"no Splash server at {st.endpoint}", kind="bad")
+        if wanted:
+            render.note(console, escape(splash.serve_hint(wanted[0], st.endpoint)), kind="tip")
         render.note(console, "[loom.warp]/splash serve [model][/loom.warp] starts it in the background", kind="tip")
         return True
     serving = st.models[0] if st.models else "nothing"

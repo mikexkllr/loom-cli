@@ -90,11 +90,29 @@ subagents:
 splash_endpoint: http://127.0.0.1:8000   # the default
 ```
 
-The setup wizard does this for you: on a Mac with Splash installed it asks
-"splash or ollama?" (Splash first), offers the server's model if one is
-running, and otherwise offers to start one. `/splash` shows what the server
-serves and whether it covers your roles; `/splash serve [model]` starts it in
-the background.
+The setup wizard does this for you. On a Mac Splash can run on (it checks the
+chip and macOS version, and never offers it elsewhere) it offers to install it
+with Homebrew — showing the exact `brew install incoai/tap/splash` before it
+runs — or, if Splash is already installed, asks "splash or ollama?" with
+Splash first. It then takes the running server's model, or offers to start
+one.
+
+Loom keeps Splash current too. Once a day at most it checks Splash's latest
+release; a fleet that runs on Splash gets a one-line notice when there is a
+newer one, `loom update` offers it before updating Loom itself, and `/doctor`
+lists it. The update is `brew update && brew upgrade incoai/tap/splash`, shown
+and confirmed first; downloaded models are kept. While a Splash server is
+running out of Homebrew's Cellar, the upgrade skips Homebrew's cleanup — which
+would delete the files that server is executing — and tells you to restart it
+and run `brew cleanup splash` afterwards. A desktop-app install updates itself
+and is only told.
+
+| Command | What it does |
+|---|---|
+| `/splash` | what the server serves, whether it covers your roles, and whether an update is out |
+| `/splash install` | install Splash with Homebrew (asks first) |
+| `/splash update` | update Splash with Homebrew (asks first) |
+| `/splash serve [model]` | start a server in the background and wait for it |
 
 A Splash model is local in every sense Loom cares about: free in the cost
 receipt, allowed in `--local-only` and `--airgap`, its context window read from
@@ -390,7 +408,7 @@ Slash commands (Claude Code-compatible where it makes sense):
 | `/setup [roles…]` | full setup wizard: providers, credentials, hardware-aware local picks |
 | `/agents` | subagents and their models |
 | `/ollama` | local Ollama daemon + model status (`/models` is an alias for `/model`) |
-| `/splash` | Splash server status on Apple silicon; `/splash serve [model]` starts it |
+| `/splash` | Splash status on Apple silicon; `/splash install`, `/splash update`, `/splash serve [model]` |
 | `/mcp` | MCP servers, connection state, tools |
 | `/permissions` | active allow/ask/deny rules |
 | `/config`, `/settings` | show or set settings (`/settings ui.theme light`) |

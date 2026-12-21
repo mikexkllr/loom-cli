@@ -95,8 +95,15 @@ def _no_real_splash(monkeypatch, request):
     """
     if request.node.get_closest_marker("real_splash"):
         return
-    from loom.core import splash
+    from loom.core import splash, splash_setup
 
     monkeypatch.setattr(
         splash, "status", lambda config: splash.SplashStatus(False, False, [], config.splash_endpoint)
     )
+    # Nor its Homebrew install, its process table, or GitHub's release feed:
+    # `loom update` and the wizard would otherwise offer this Mac's real
+    # upgrade in the middle of a test.
+    monkeypatch.setattr(splash_setup, "installed_version", lambda: None)
+    monkeypatch.setattr(splash_setup, "latest_version", lambda **kw: None)
+    monkeypatch.setattr(splash_setup, "server_running_from_cellar", lambda: False)
+    monkeypatch.setattr(splash_setup, "support", lambda: splash_setup.Support(False, "not on a test machine"))

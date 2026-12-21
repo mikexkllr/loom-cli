@@ -364,6 +364,108 @@ def _apple_silicon() -> bool:
     return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
+def ensure_splash(console: Console, *, ask: bool = True) -> bool:
+    """Install Splash with Homebrew if it isn't installed. True if it is by the end.
+
+    Shows the command and asks first, like :func:`ensure_ollama`. Never offers
+    an install on a Mac Splash can't run on, and points at the desktop app
+    where there is no Homebrew.
+    """
+    from loom.core import splash_setup
+
+    if splash_setup.installed_version() is not None:
+        return True
+    supported = splash_setup.support()
+    if not supported.ok:
+        render.note(console, supported.reason, kind="warn")
+        return False
+    if not splash_setup.has_brew():
+        render.note(
+            console,
+            f"Splash installs with Homebrew ({splash_setup.BREW_URL}) — or get the desktop app: {splash_setup.APP_URL}",
+            kind="tip",
+        )
+        return False
+    console.print()
+    console.print(
+        render.card(
+            console,
+            render.stack(
+                Text(" ".join(splash_setup.INSTALL_COMMAND), style="loom.bright"),
+                Text("Inco AI's Homebrew tap · uninstall later with `brew uninstall splash`", style="loom.muted"),
+            ),
+            title="install Splash via Homebrew",
+        )
+    )
+    if ask and not render.confirm(console, "  run it now?", default=True):
+        render.note(console, f"skipped — `{' '.join(splash_setup.INSTALL_COMMAND)}` any time, then /setup")
+        return False
+    if splash_setup.install(console) != 0 or splash_setup.installed_version() is None:
+        render.note(console, f"install failed — the desktop app is the other way in: {splash_setup.APP_URL}", kind="bad")
+        return False
+    render.note(console, f"Splash {splash_setup.installed_version()} installed", kind="good")
+    return True
+
+
+def offer_splash_upgrade(console: Console, info=None, *, ask: bool = True) -> bool:
+    """Offer a newer Splash when one is out. True if it was upgraded.
+
+    Only a Homebrew install can be upgraded from here; the desktop app keeps
+    itself current, so it just gets told. While a server runs out of the
+    Cellar, Homebrew's post-upgrade cleanup is held back — it would delete the
+    files that server is executing — and the user is told to restart it.
+    """
+    from loom.core import splash_setup
+
+    info = info or splash_setup.update_info()
+    if not info.available:
+        return False
+    news = f"Splash {info.latest} is out (you have {info.installed})"
+    if not info.brew:
+        render.note(console, f"{news} — this Splash isn't Homebrew's; update it the way you installed it", kind="tip")
+        return False
+    keep_previous = splash_setup.server_running_from_cellar()
+    console.print()
+    console.print(
+        render.card(
+            console,
+            render.stack(
+                Text(splash_setup.upgrade_display(keep_previous=keep_previous), style="loom.bright"),
+                Text("models you downloaded stay where they are", style="loom.muted"),
+                Text(
+                    "a Splash server is running from the current version, so its files are kept until you restart it",
+                    style="loom.warn",
+                )
+                if keep_previous
+                else None,
+            ),
+            title=f"update Splash {info.installed} → {info.latest}",
+        )
+    )
+    if ask and not render.confirm(console, "  update now?", default=True):
+        render.note(console, f"skipped — /splash update any time ({news})")
+        return False
+    if splash_setup.upgrade(console, keep_previous=keep_previous) != 0:
+        render.note(console, "update failed — see Homebrew's output above", kind="bad")
+        return False
+    now = splash_setup.installed_version()
+    if now is None or not splash_setup.is_newer(now, info.installed or "0"):
+        render.note(
+            console,
+            f"Homebrew still has {now or 'nothing'} — its tap may not carry {info.latest} yet; try again later",
+            kind="warn",
+        )
+        return False
+    render.note(console, f"Splash {now} installed", kind="good")
+    if keep_previous:
+        render.note(
+            console,
+            f"restart your Splash server to run {now}, then `brew cleanup splash` frees {info.installed}",
+            kind="tip",
+        )
+    return True
+
+
 def prompt_local(console: Console, hw: rec.Hardware, config: "cfg.LoomConfig | None" = None) -> str:
     """Pick a local model on either backend; returns a full model string.
 
@@ -372,7 +474,7 @@ def prompt_local(console: Console, hw: rec.Hardware, config: "cfg.LoomConfig | N
     Mac, and every local role is waiting on exactly that. Everywhere else
     Ollama is the only question, so it isn't asked as one.
     """
-    from loom.core import splash
+    from loom.core import splash, splash_setup
 
     if config is None:
         config = cfg.LoomConfig()
@@ -386,14 +488,21 @@ def prompt_local(console: Console, hw: rec.Hardware, config: "cfg.LoomConfig | N
                 console=console,
             )
             if backend == "splash":
+                offer_splash_upgrade(console)
                 return prompt_splash_model(console, config, st)
-        else:
+        elif splash_setup.support().ok:
+            # Offered, not assumed: it is a second engine on someone's Mac.
+            # But on hardware it runs on, it is the better answer for every
+            # local role, so it is asked before Ollama is.
             render.note(
                 console,
-                f"on an M3 or newer, Splash runs these models several times faster — "
-                f"`brew install incoai/tap/splash`, then /setup ({splash.DOCS_URL})",
+                "this Mac can run Splash — several times Ollama's speed on the models it supports",
                 kind="tip",
             )
+            # The command is in the question, so the one yes covers it.
+            question = f"  install Splash (`{' '.join(splash_setup.INSTALL_COMMAND)}`) and use it instead of Ollama?"
+            if render.confirm(console, question, default=True) and ensure_splash(console, ask=False):
+                return prompt_splash_model(console, config, splash.status(config))
     return prov.get("ollama").model_string(prompt_local_model(console, hw, config))
 
 
