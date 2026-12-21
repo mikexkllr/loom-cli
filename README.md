@@ -671,6 +671,7 @@ loom --yolo "run the test suite and fix failures"     # don't ask before tools
 loom --advisor-threshold high "redesign the DB schema"# only consult advisor on high risk
 loom -c "now update the docs"                         # continue this project's latest session
 loom -r 2                                             # reopen a past session (numbers as in /resume)
+loom --output-format json "fix the tests" | jq .cost_usd  # answer + session + cost receipt as JSON
 loom config set orchestrator gpt-4o                   # reconfigure model routing
 loom settings set ui.theme light                      # reconfigure UI/permissions/…
 loom agents list                                      # subagents + assigned models
@@ -678,6 +679,13 @@ loom doctor                                           # health-check: ollama, ke
 loom update                                           # binary installs: fetch + swap in the latest build
 loom uninstall                                        # remove the binary (and, with --purge, ~/.loom)
 ```
+
+With `--output-format json` the run renders to stderr and stdout carries one
+JSON object, whatever the outcome: `result` (the answer), `is_error` and
+`exit_code`, `thread_id` (to `-r` back into), `duration_s`, and the receipt —
+`cost_usd` (with `cost_is_estimate`), `saved_usd` against `saved_vs`,
+`local_share`, and `usage` split local/cloud and by role. A CI job can gate on
+the spend the same way it gates on the tests.
 
 **Missing a model? Loom stays local if it can.** If a role's model isn't
 pulled but the daemon is serving another local model, that role runs on the

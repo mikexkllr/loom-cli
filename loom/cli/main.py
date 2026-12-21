@@ -127,6 +127,10 @@ def main(
     resume: Optional[str] = typer.Option(
         None, "--resume", "-r", help="Continue a past session: its number in /resume, or its thread id."
     ),
+    output_format: str = typer.Option(
+        "text", "--output-format",
+        help="With a task: text, or json — the answer, session id and cost receipt as one JSON object on stdout.",
+    ),
 ) -> None:
     """Run a task, or (with no task and no subcommand) open the interactive UI."""
     if ctx.invoked_subcommand is not None:
@@ -159,7 +163,16 @@ def main(
         console.print("  [loom.muted]inside the REPL, use[/loom.muted] /loop [N] <task> [--until \"cmd\"]")
         raise typer.Exit(2)
 
-    _maybe_offer_update()
+    output_format = output_format.strip().lower()
+    if output_format not in ("text", "json"):
+        render.note(console, "--output-format takes text or json", kind="bad")
+        raise typer.Exit(2)
+    if output_format == "json" and not prompt:
+        render.note(console, '--output-format json needs a task: loom --output-format json "fix the tests"', kind="bad")
+        raise typer.Exit(2)
+
+    if output_format == "text":
+        _maybe_offer_update()
 
     sandbox.set_root(root)
     settings = _load_settings_or_exit(root)
@@ -181,11 +194,88 @@ def main(
         )
         raise typer.Exit()
 
+    if output_format == "json":
+        _run_task_json(
+            settings, prompt, plan=plan, local_only=local_only, airgap=airgap, yolo=yolo,
+            accept_edits=accept_edits, loop=loop, until=until,
+            advisor_threshold=advisor_threshold, root=root, resume=thread,
+        )
+        return
     _run_task(
         settings, prompt, plan=plan, local_only=local_only, airgap=airgap, yolo=yolo,
         accept_edits=accept_edits, loop=loop, until=until,
         advisor_threshold=advisor_threshold, root=root, resume=thread,
     )
+
+
+def _run_task_json(settings, prompt: str, **kw) -> None:
+    """`--output-format json`: the run renders as usual, but to stderr, and
+    stdout carries exactly one JSON object — the answer, the session to `-r`
+    back into, and the cost receipt — whatever the outcome. The exit code is the
+    one a text run would give."""
+    import contextlib
+    import json
+    import sys
+    import time
+
+    out = sys.stdout
+    started = time.monotonic()
+    holder: dict = {}
+    code = 0
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            _run_task(settings, prompt, _holder=holder, **kw)
+    except typer.Exit as exc:
+        code = exc.exit_code
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
+    session = holder.get("session")
+    final = getattr(session, "last_answer", None)
+    result = task_result(session, final, code=code, seconds=time.monotonic() - started)
+    out.write(json.dumps(result, ensure_ascii=False) + "\n")
+    out.flush()
+    if code:
+        raise typer.Exit(code)
+
+
+def task_result(session, final: Optional[str], *, code: int, seconds: float) -> dict:
+    """The JSON a `--output-format json` run prints."""
+    result: dict = {
+        "type": "result",
+        "is_error": code != 0,
+        "exit_code": code,
+        "result": final,
+        "duration_s": round(seconds, 1),
+        "thread_id": getattr(session, "thread_id", None),
+    }
+    tracker = getattr(session, "tracker", None)
+    if tracker is None:
+        return result
+    usage = tracker.session
+    reference = tracker.cloud_reference()
+    li, lo = usage.tokens(usage.local)
+    ci, co = usage.tokens(usage.cloud)
+    roles: dict[str, dict] = {}
+    for actor, u in usage.rows():
+        row = roles.setdefault(actor.role, {"input_tokens": 0, "output_tokens": 0, "calls": 0, "cost_usd": 0.0, "local": True})
+        row["input_tokens"] += u.input_tokens
+        row["output_tokens"] += u.output_tokens
+        row["calls"] += u.calls
+        row["cost_usd"] = round(row["cost_usd"] + usage.cost_of(actor, u), 6)
+        row["local"] = row["local"] and actor.is_local
+    result.update(
+        cost_usd=round(usage.cloud_cost, 6),
+        cost_is_estimate=usage.has_estimates(),
+        saved_usd=round(usage.savings(reference), 6),
+        saved_vs=reference,
+        local_share=round(usage.local_share(), 4),
+        usage={
+            "local": {"input_tokens": li, "output_tokens": lo},
+            "cloud": {"input_tokens": ci, "output_tokens": co, "cache_read_tokens": usage.cache_read_tokens},
+            "by_role": roles,
+        },
+    )
+    return result
 
 
 def _thread_to_resume(root: str, *, continue_: bool, resume: Optional[str]) -> Optional[str]:
@@ -321,9 +411,11 @@ def _run_task(
     advisor_threshold,
     root: str,
     resume: Optional[str] = None,
+    _holder: Optional[dict] = None,
 ) -> None:
     """Headless task run — same Session engine (rendering, receipts, loop) as
-    the REPL, minus the input loop."""
+    the REPL, minus the input loop. ``_holder`` receives the session, for
+    `--output-format json`."""
     from loom.core import telemetry
     from loom.ui.repl import Session
 
@@ -353,6 +445,8 @@ def _run_task(
     )
     if resume:
         session.resume(resume)
+    if _holder is not None:
+        _holder["session"] = session
 
     try:
         bundle = session.ensure_bundle()

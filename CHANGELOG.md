@@ -38,6 +38,12 @@
   fresh start the agent would then not remember. Checked with the local model:
   `-c` recalled a codeword from the run before, and a run without it didn't.
 
+- **`--output-format json`** for one-shot runs, Claude Code's flag: the
+  transcript goes to stderr and stdout carries one JSON object — the answer,
+  `is_error`/`exit_code`, the `thread_id` to `-r` back into, and the cost
+  receipt (`cost_usd`, `saved_usd`, `local_share`, tokens local/cloud and by
+  role). Printed on failure too, with the exit code a text run would give.
+
 - **`!command` in the REPL** runs a shell command in the project root, streams
   its output, and hands it to the agent with your next message, as in Claude
   Code. In airgap mode the output is shown but not sent to any model.

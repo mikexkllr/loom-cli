@@ -157,6 +157,8 @@ class Session:
         self.pending_context: str | None = None  # summary injected after /compact
         # `!cmd` runs the user typed since the last turn, sent with the next one.
         self.pending_shell: list[str] = []
+        # The latest turn's answer, for `--output-format json` after a loop.
+        self.last_answer: str | None = None
         self._memory_sent = False
         sandbox.set_root(self.cwd)
 
@@ -580,6 +582,8 @@ class Session:
             self.last_turn_failed = failed
             self.weave.close(self._receipt_text(failed=failed), ok=not (self._interrupted or failed))
             self._run_stop_hooks("failed" if failed else "interrupted" if self._interrupted else "complete")
+        if final_text is not None:
+            self.last_answer = final_text
         return final_text
 
     def _run_stop_hooks(self, status: str) -> None:
