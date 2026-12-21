@@ -50,6 +50,23 @@ Local models: Ollama stays on the host. Containers reach it at
 localhost. `num_ctx` is pinned to 131072. Auto-detection inside a 2 GB
 container would otherwise size the KV cache from the container, not the Mac.
 
+Local-only runs (`loom-local`, `opencode-local`, `claude-local`) put every
+harness on one [Splash](https://github.com/incoai/splash) model on the host.
+Splash refuses a non-localhost Host header, so start the rewriting proxy next
+to it first, and pick tasks a local model can finish in time with
+`--tasks local` (all 4 easy tasks plus 12 seeded medium ones with a timeout of
+at most 15 minutes):
+
+```bash
+python3 evals/splash_proxy.py 18001 18000 &     # listen, Splash's port
+python3 evals/tbench.py run loom-local --tasks local -n 2
+python3 evals/tbench.py run opencode-local --tasks local -n 2
+python3 evals/tbench.py run claude-local --tasks local -n 2
+```
+
+`loom-local-delegate` is `loom-local` with the delegate design forced, for
+comparing it with the direct orchestration a local orchestrator gets by default.
+
 ## Configurations
 
 | Config | Harness | Orchestrator | Subagents / worker |
@@ -59,6 +76,9 @@ container would otherwise size the KV cache from the container, not the Mac.
 | `terminus-argon` | Terminus-2 | Gemini 4 Argon | — (single agent) |
 | `terminus-qwen` | Terminus-2 | Qwen3.8-27B local | — (single agent) |
 | `mini-argon` | mini-swe-agent | Gemini 4 Argon | — (single agent) |
+| `loom-local` | Loom | Qwen4-35B-A3B local (Splash) | the same model |
+| `opencode-local` | OpenCode V2 | Qwen4-35B-A3B local (Splash) | — (single agent) |
+| `claude-local` | Claude Code | Qwen4-35B-A3B local (Splash, Anthropic API) | — (single agent) |
 
 Same models, different harness. The harness is the variable being measured.
 
@@ -91,3 +111,10 @@ for direction.
   are usually x86 cloud VMs.
 - The local model is shared by every concurrent Loom trial through one Ollama
   daemon, so local throughput is the hybrid config's bottleneck.
+- Each trial installs the wheel when it starts, so rebuilding `.build/` while a
+  job runs changes the code of its later trials. To try new code alongside a
+  running job, build elsewhere and point the run at it:
+  `tbench.py build --out evals/.build-x`, then
+  `tbench.py run loom-local --wheel-dir evals/.build-x --tag x`.
+- Local-only configs share one Splash server, so running several at once slows
+  every trial. Compare configs that ran at the same time, under the same load.

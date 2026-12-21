@@ -45,6 +45,25 @@ UV_VERSION = "0.9.5"
 ORCH = "google/gemini-4-argon"
 LOCAL = "ollama/qwen3.8:27b-mlx"
 
+# Fully local: one Splash model behind every harness. Splash only accepts
+# localhost Host headers, so containers reach it through a Host-rewriting proxy
+# on the host (evals/splash_proxy.py; see evals/README.md); SPLASH_PROXY is it as a
+# container sees it.
+SPLASH_MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+SPLASH_PROXY = os.environ.get("LOOM_EVAL_SPLASH_PROXY", "http://host.docker.internal:18001")
+SPLASH_CONTEXT = 262144
+_OPENCODE_SPLASH = json.dumps({
+    "providers": {
+        "splash": {
+            "package": "@opencode/ai/providers/openai-compatible",
+            "name": "Splash",
+            "settings": {"baseURL": f"{SPLASH_PROXY}/v1", "apiKey": "local"},
+            "models": {SPLASH_MODEL: {"name": "Qwen4 35B",
+                                      "limit": {"context": SPLASH_CONTEXT, "output": 32768}}},
+        }
+    }
+})
+
 # name → (harbor agent, model, extra harbor args, description)
 CONFIGS: dict[str, tuple[str, str, list[str], str]] = {
     "loom-hybrid": (
@@ -62,6 +81,31 @@ CONFIGS: dict[str, tuple[str, str, list[str], str]] = {
     "mini-argon": (
         "mini-swe-agent", "gemini/gemini-4-argon", [],
         "mini-swe-agent (SWE-bench's reference harness) on Gemini 4 Argon",
+    ),
+    "loom-local": (
+        "evals.loom_agent:LoomAgent", f"splash/{SPLASH_MODEL}",
+        ["--ak", f"subagent_model=splash/{SPLASH_MODEL}", "--ak", "mode=local-only",
+         "--ak", f"splash_endpoint={SPLASH_PROXY}", "--ak", f"local_context={SPLASH_CONTEXT}"],
+        "Loom with every role on the local Splash model, --local-only",
+    ),
+    "loom-local-delegate": (
+        "evals.loom_agent:LoomAgent", f"splash/{SPLASH_MODEL}",
+        ["--ak", f"subagent_model=splash/{SPLASH_MODEL}", "--ak", "mode=local-only",
+         "--ak", f"splash_endpoint={SPLASH_PROXY}", "--ak", f"local_context={SPLASH_CONTEXT}",
+         "--ak", "orchestration=delegate"],
+        "loom-local with the delegate design forced (the orchestrator only routes)",
+    ),
+    "opencode-local": (
+        "opencode-v2", f"splash/{SPLASH_MODEL}",
+        ["--ak", f"opencode_config={_OPENCODE_SPLASH}"],
+        "OpenCode V2 on the same local Splash model",
+    ),
+    "claude-local": (
+        # "anthropic/" so Harbor strips the prefix and sends the bare model id;
+        # Splash takes no key, but Claude Code will not start without one.
+        "claude-code", f"anthropic/{SPLASH_MODEL}",
+        ["--ak", f"base_url={SPLASH_PROXY}", "--ae", "ANTHROPIC_API_KEY=local"],
+        "Claude Code on the same local Splash model (Splash speaks the Messages API)",
     ),
     "terminus-qwen": (
         "terminus-2", "ollama_chat/qwen3.8:27b-mlx",
@@ -164,6 +208,21 @@ def pilot_subset(n_easy: int = 1, n_medium: int = 7, n_hard: int = 4, seed: int 
     )
 
 
+def local_subset(n_medium: int = 12, seed: int = 2026) -> list[str]:
+    """The set the local-model configs are compared on: every easy task plus a
+    seeded sample of the medium ones with the standard 15-minute limit.
+
+    The pilot's hard tasks were failed by every harness even on a frontier cloud
+    model, and its hour-long ones cost an hour each to learn nothing; on a
+    local model the signal is in the tasks a good harness can actually finish.
+    """
+    meta = _tasks_meta()
+    easy = sorted(n for n, m in meta.items() if m["difficulty"] == "easy")
+    medium = sorted(n for n, m in meta.items() if m["difficulty"] == "medium"
+                    and m["timeout"] <= 900 and n not in BROKEN_TASKS)
+    return easy + random.Random(seed).sample(medium, n_medium)
+
+
 def _load_keys() -> dict[str, str]:
     env = {}
     try:
@@ -219,11 +278,13 @@ def cmd_run(args) -> int:
     agent, model, extra, _ = CONFIGS[args.config]
     if args.tasks == "pilot":
         tasks = pilot_subset()
+    elif args.tasks == "local":
+        tasks = local_subset()
     elif args.tasks == "all":
         tasks = []
     else:
         tasks = [t.strip() for t in args.tasks.split(",") if t.strip()]
-    scope = args.tasks if args.tasks in ("pilot", "all") else "custom"
+    scope = args.tasks if args.tasks in ("pilot", "local", "all") else "custom"
     label = f"{args.config}-{args.tag}" if args.tag else args.config
     job = args.job_name or f"{label}-{scope}"
     cmd = [
@@ -384,17 +445,21 @@ def main() -> int:
     b.add_argument("--out", help="build dir (default evals/.build)")
     r = sub.add_parser("run")
     r.add_argument("config", choices=list(CONFIGS))
-    r.add_argument("--tasks", default="pilot", help="pilot | all | comma-separated task names")
+    r.add_argument("--tasks", default="pilot", help="pilot | local | all | comma-separated task names")
     r.add_argument("-n", type=int, default=2, help="concurrent trials")
     r.add_argument("--job-name")
     r.add_argument("--tag", help="suffix for the job/report row, e.g. 'fixed'")
     r.add_argument("--wheel-dir", help="Loom build to install (default evals/.build)")
     sub.add_parser("report")
     sub.add_parser("pilot")
+    sub.add_parser("local")
     args = p.parse_args()
     _select(args.bench)
     if args.cmd == "pilot":
         print("\n".join(pilot_subset()))
+        return 0
+    if args.cmd == "local":
+        print("\n".join(local_subset()))
         return 0
     return {"build": cmd_build, "run": cmd_run, "report": cmd_report}[args.cmd](args)
 

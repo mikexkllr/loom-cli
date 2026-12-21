@@ -66,6 +66,13 @@ class LoomOptions(InstalledAgentOptions):
         description="Cloud model local roles fall back to when Ollama is unreachable.",
     )
     ollama_endpoint: str = Field(default="http://host.docker.internal:11434")
+    splash_endpoint: str = Field(
+        default="http://host.docker.internal:8000",
+        description=(
+            "Splash server as the container sees it. A Splash server accepts only "
+            "localhost Host headers, so point this at a Host-rewriting proxy."
+        ),
+    )
     local_context: int = Field(
         default=131072,
         description=(
@@ -78,6 +85,10 @@ class LoomOptions(InstalledAgentOptions):
         description="Host dir holding loom-*.whl and requirements.txt (built by tbench.py).",
     )
     mode: str = Field(default="", description="'' | airgap | local-only")
+    orchestration: str = Field(
+        default="auto",
+        description="auto | delegate | direct — who holds the tools (see LoomConfig.orchestration).",
+    )
 
 
 def _loom_model(harbor_model: str) -> str:
@@ -88,7 +99,7 @@ def _loom_model(harbor_model: str) -> str:
     if not harbor_model:
         raise ValueError("pass the orchestrator model with -m, e.g. -m google/gemini-4-argon")
     provider, _, name = harbor_model.partition("/")
-    if provider == "ollama" or not name:
+    if provider in ("ollama", "splash") or not name:
         return harbor_model
     if provider == "anthropic":
         return name
@@ -176,7 +187,12 @@ class LoomAgent(BaseInstalledAgent):
                 "cloud_fallback": opts.cloud_fallback,
                 "subagents": {role: sub for role in _ROLES},
                 "ollama_endpoint": opts.ollama_endpoint,
+                "splash_endpoint": opts.splash_endpoint,
                 "context_windows": {sub: opts.local_context} if sub.startswith("ollama/") else {},
+                # Splash reports its own window (1M here); cap it to what the
+                # other harnesses are given, so no one gets a bigger context.
+                "max_local_context": opts.local_context,
+                "orchestration": opts.orchestration,
             },
             "permissions": {"default_mode": "allow", "allow": ["*"], "ask": [], "deny": []},
             # No npx/Chromium in task images; the browser MCP would only stall.
