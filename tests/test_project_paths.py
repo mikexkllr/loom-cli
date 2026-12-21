@@ -160,6 +160,32 @@ def test_an_unapproved_outside_path_is_refused_by_every_file_tool(root, outside)
     assert (outside / "notes.txt").read_text() == "outside notes\n"
 
 
+def test_the_async_file_tools_refuse_an_unapproved_outside_path_too(root, outside):
+    """deepagents' async tool path calls a*-methods; each must reach the same
+    checks (the protocol's defaults run the sync method in a thread, and agrep
+    is overridden separately)."""
+    import asyncio
+
+    from deepagents.backends import CompositeBackend
+
+    b = CompositeBackend(default=_backend(root), routes={})
+    f = str(outside / "notes.txt")
+
+    async def calls():
+        return [
+            (await b.aread(f)).error,
+            (await b.awrite(f, "x")).error,
+            (await b.aedit(f, "outside", "inside")).error,
+            (await b.als(str(outside))).error,
+            (await b.aglob("*.txt", str(outside))).error,
+            (await b.agrep("outside", str(outside))).error,
+        ]
+
+    errors = asyncio.run(calls())
+    assert all(e and "not approved" in e for e in errors), errors
+    assert (outside / "notes.txt").read_text() == "outside notes\n"
+
+
 def test_an_approved_outside_path_is_served_from_the_real_filesystem(root, outside):
     b = _backend(root)
     sandbox.approve_external(outside)

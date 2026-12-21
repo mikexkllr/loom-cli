@@ -433,6 +433,37 @@ def _tables(rows: dict[str, dict[str, dict]], meta: dict, *, cost_note: list[str
     return lines
 
 
+def _pooled(local: dict[str, dict[str, dict]]) -> list[str]:
+    """Every trial of each harness together, one row per harness: rows that
+    differ only by tag (a rerun, a newer build) pool. Rows of another design
+    (``-before``, ``-delegate``) stay out — they are not the same harness."""
+    groups: dict[str, list[dict[str, dict]]] = defaultdict(list)
+    for config, tasks in local.items():
+        if any(w in config.split("-") for w in ("before", "delegate")):
+            continue
+        groups[config.split("-local")[0]].append(
+            {t: r for t, r in tasks.items() if t not in BROKEN_TASKS and r["reward"] is not None}
+        )
+    if not any(len(runs) > 1 for runs in groups.values()):
+        return []
+    lines = ["", "### All trials pooled", "",
+             "| Harness | Trials | Passed | Pass rate | Tasks passed every time | "
+             "Tasks never passed | Median time, passed |",
+             "|---|---|---|---|---|---|---|"]
+    for harness, runs in groups.items():
+        trials = [r for run in runs for r in run.values()]
+        passed = [r for r in trials if r["reward"] >= 1]
+        tasks = {t for run in runs for t in run}
+        always = sum(1 for t in tasks if all(t in run and run[t]["reward"] >= 1 for run in runs))
+        never = sum(1 for t in tasks if not any(t in run and run[t]["reward"] >= 1 for run in runs))
+        won = sorted(r["seconds"] for r in passed if r["seconds"])
+        med = f"{won[len(won) // 2] / 60:.1f} min" if won else "—"
+        rate = f"{len(passed) / len(trials):.0%}" if trials else "—"
+        lines.append(f"| {harness} | {len(trials)} | {len(passed)} | {rate} | {always} / {len(tasks)} | "
+                     f"{never} / {len(tasks)} | {med} |")
+    return lines
+
+
 def cmd_report(_args) -> int:
     rows = collect()
     meta = _tasks_meta()
@@ -472,6 +503,7 @@ def cmd_report(_args) -> int:
             "",
             *[f"- Excluded `{t}`: {why}" for t, why in BROKEN_TASKS.items() if t in seen],
         ])
+        lines += _pooled(local)
     lines += ["", "## Published numbers, same models", "",
               "| Harness | Model | Benchmark | Score | Source type |", "|---|---|---|---|---|"]
     for h, m, b, s, t in PUBLISHED:
