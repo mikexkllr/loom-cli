@@ -54,6 +54,25 @@ _REFUSAL_HINTS = {
 }
 
 
+def _result_text(content) -> str:
+    """A tool result as the one line the transcript shows. Content blocks are
+    named, not dumped: an image `read_file` printed its base64 as the preview."""
+    if not isinstance(content, list):
+        return str(content or "").strip()
+    parts = []
+    for block in content:
+        if isinstance(block, str):
+            parts.append(block)
+        elif isinstance(block, dict) and block.get("type") == "text":
+            parts.append(str(block.get("text", "")))
+        elif isinstance(block, dict):
+            data = block.get("base64") or block.get("data") or ""
+            size = f", {len(data) * 3 // 4 // 1024 or 1} KB" if data else ""
+            kind = block.get("mime_type") or block.get("type") or "content"
+            parts.append(f"[{kind}{size}]")
+    return "\n".join(p for p in parts if p).strip()
+
+
 def _said_nothing(final_text: str | None, turn) -> bool:
     """True when a turn produced no answer *and* no model output at all.
 
@@ -1005,7 +1024,7 @@ class Session:
         the graph node that produced it — the node is always "tools". Depth
         comes from the stream namespace: a nested namespace means a subagent
         ran the tool inside its own graph."""
-        content = str(getattr(msg, "content", "") or "").strip()
+        content = _result_text(getattr(msg, "content", ""))
         if not content:
             return
         lines = content.splitlines()

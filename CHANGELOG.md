@@ -156,6 +156,14 @@
 
 ### Fixed
 
+- **`@image.png` no longer pastes the image as text.** A mention was always
+  read as UTF-8, so a screenshot arrived as a page of replacement characters.
+  An image mention now tells the model to open it with `read_file`, which
+  hands it the real image, and other binary files are named and left out. The
+  transcript names an image result (`[image/png, 3 KB]`) instead of printing
+  its base64. Checked with the local model: `@shapes.png` was opened and
+  described as a red square and a blue circle.
+
 Found running Terminal-Bench 2.1:
 
 - **A backgrounded process no longer holds `execute` hostage.** Output was

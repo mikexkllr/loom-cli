@@ -64,6 +64,15 @@ def test_expand_mentions_inlines_file(tmp_path):
     assert "secret sauce" in out and "[Attached file: notes.txt]" in out
 
 
+def test_an_image_mention_points_at_read_file_instead_of_pasting_bytes(tmp_path):
+    (tmp_path / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4)
+    (tmp_path / "blob.bin").write_bytes(b"ab\0cd" * 100)
+    out = repomap.expand_mentions("see @shot.png and @blob.bin", tmp_path)
+    assert "[Attached image: shot.png — open it with read_file to see it]" in out
+    assert "[blob.bin is a binary file (500 bytes), not attached]" in out
+    assert "\ufffd" not in out and "```" not in out
+
+
 def test_expand_mentions_ignores_missing_and_escapes(tmp_path):
     text = "email me @alice and check @../outside.txt"
     assert repomap.expand_mentions(text, tmp_path) == text
@@ -162,3 +171,11 @@ def test_mentioned_files_lists_without_reading(tmp_path):
     (tmp_path / "big.bin").write_bytes(b"x" * (repomap._MAX_MENTION_BYTES + 1))
     found = repomap.mentioned_files("see @a.py, @a.py again, @missing.py, @big.bin and @../escape", tmp_path)
     assert [rel for rel, _ in found] == ["a.py"]
+
+
+def test_an_image_tool_result_is_named_not_dumped_in_the_transcript():
+    from loom.ui.repl import _result_text
+
+    assert _result_text([{"type": "image", "base64": "A" * 4096, "mime_type": "image/png"}]) == "[image/png, 3 KB]"
+    assert _result_text([{"type": "text", "text": "ok"}]) == "ok"
+    assert _result_text("  plain  ") == "plain"

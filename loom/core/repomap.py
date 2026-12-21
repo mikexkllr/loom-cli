@@ -102,14 +102,30 @@ def mentioned_files(text: str, root: str | Path = ".") -> list[tuple[str, Path]]
     return found
 
 
+_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+
 def expand_mentions(text: str, root: str | Path = ".") -> str:
-    """Append the contents of every existing ``@path`` file mentioned in text."""
+    """Append the contents of every existing ``@path`` file mentioned in text.
+
+    Only text is pasted. ``@screenshot.png`` used to arrive as a page of
+    U+FFFD — tokens spent on nothing — when ``read_file`` hands the model the
+    actual image; so an image is named with that instruction, and any other
+    binary file is named and left out.
+    """
     attachments: list[str] = []
     for rel, path in mentioned_files(text, root):
         try:
-            content = path.read_text(encoding="utf-8", errors="replace")
+            raw = path.read_bytes()
         except OSError:
             continue
+        if path.suffix.lower() in _IMAGE_SUFFIXES:
+            attachments.append(f"[Attached image: {rel} — open it with read_file to see it]")
+            continue
+        if b"\0" in raw[:8192]:
+            attachments.append(f"[{rel} is a binary file ({len(raw)} bytes), not attached]")
+            continue
+        content = raw.decode("utf-8", errors="replace")
         lines = content.splitlines()
         if len(lines) > _MAX_MENTION_LINES:
             content = "\n".join(lines[:_MAX_MENTION_LINES]) + f"\n… (+{len(lines) - _MAX_MENTION_LINES} lines truncated)"
