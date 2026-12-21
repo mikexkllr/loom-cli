@@ -226,3 +226,10 @@ def test_the_direct_prompt_warns_against_unasked_dependencies():
 
     text = direct_system_prompt(consult=False)
     assert "dependency nobody asked for" in text and "*verify*" in text
+
+
+def test_the_direct_prompt_keeps_a_working_deliverable_in_place():
+    from loom.core.orchestrator import direct_system_prompt
+
+    text = direct_system_prompt(consult=False)
+    assert "as soon as a first version" in text and "cut short" in text
