@@ -113,9 +113,13 @@
 
 ### Changed
 
-- **`read_file` with no `limit` reads up to 2000 lines** (scaled down for a
-  small context window) instead of deepagents' 100, the same window Claude Code
-  and opencode use. Each extra page was another full model call.
+- **`read_file` with no `limit` reads up to 2000 lines or 50 KB**, whichever
+  comes first (fewer lines for a small context window), instead of
+  deepagents' 100 lines: the window opencode uses. Each extra page was
+  another full model call. A read cut at 50 KB stops at a line boundary and
+  gives the offset to read on from, and a read that fills the window says the
+  file may go on, which deepagents' output never did. The byte cap matters:
+  2000 lines of G-code came to 53K tokens in one read.
 
 - **`.loom/` no longer shows up in `git status`.** Loom writes a
   `.loom/.gitignore` that ignores its runtime state — the sessions database

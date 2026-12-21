@@ -11,10 +11,18 @@ tool's own token cap still truncates anything larger, with a note to page).
 The default lives in the tool function's signature, and LangChain passes a tool
 only the arguments the model actually wrote — so neither a schema default nor a
 description change reaches it. Filling in ``limit`` on the call does.
+
+Lines are not a size, though: 2000 lines of G-code came to 53K tokens in one
+Terminal-Bench read, since numbers tokenize far worse than the four characters
+a token deepagents' own cap assumes. So a default read also stops at 50 KB, as
+opencode's does, at a line boundary and with the offset to read on from; and a
+default read that fills the whole window says the file may go on, which
+deepagents' output never does.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 try:
@@ -27,6 +35,11 @@ except Exception:  # pragma: no cover
 
 MIN_LINES = 100
 MAX_LINES = 2000
+MAX_CHARS = 50_000
+
+# deepagents' gutter: the line number (``12``, or ``12.1`` for the second chunk
+# of a long line), right-aligned, then two spaces.
+_ROW = re.compile(r"^\s*(\d+)(\.\d+)?  ")
 
 
 def read_window_lines(context_window: int) -> int:
@@ -54,19 +67,54 @@ class ReadWindow(AgentMiddleware):
         super().__init__()
         self.lines = lines
 
-    def _widen(self, request: Any) -> Any:
+    def _widen(self, request: Any) -> tuple[Any, bool]:
         call = getattr(request, "tool_call", None)
         if not isinstance(call, dict) or call.get("name") != "read_file":
-            return request
+            return request, False
         args = call.get("args")
         if not isinstance(args, dict) or args.get("limit") is not None:
-            return request
-        widened = {**call, "args": {**args, "limit": self.lines}}
+            return request, False
         override = getattr(request, "override", None)
-        return override(tool_call=widened) if callable(override) else request
+        if not callable(override):
+            return request, False
+        return override(tool_call={**call, "args": {**args, "limit": self.lines}}), True
+
+    def _fit(self, result: Any) -> Any:
+        """Cap a default read at MAX_CHARS and say where it stopped."""
+        content = getattr(result, "content", None)
+        if not isinstance(content, str) or getattr(result, "status", None) == "error":
+            return result  # an image's content blocks, an error, a Command
+        rows = content.split("\n")
+        numbered = [m for m in (_ROW.match(r) for r in rows) if m]
+        if not numbered:
+            return result
+        first = int(numbered[0].group(1))
+        note = ""
+        if len(content) > MAX_CHARS:
+            kept = content[: content.rfind("\n", 0, MAX_CHARS) + 1].rstrip("\n")
+            last_row = _ROW.match(kept.rsplit("\n", 1)[-1])
+            if last_row is None:
+                return result
+            last = int(last_row.group(1))
+            note = (
+                f"\n\n[Read stopped at 50 KB: lines {first}–{last} shown. Read on "
+                f"with offset={last}, or grep for what you need.]"
+            )
+            content = kept
+        elif sum(1 for m in numbered if m.group(2) is None) >= self.lines:
+            last = int(numbered[-1].group(1))
+            note = f"\n\n[Lines {first}–{last} shown; the file may go on. Read on with offset={last}.]"
+        if not note:
+            return result
+        copy = getattr(result, "model_copy", None)
+        return copy(update={"content": content + note}) if callable(copy) else result
 
     def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
-        return handler(self._widen(request))
+        request, widened = self._widen(request)
+        result = handler(request)
+        return self._fit(result) if widened else result
 
     async def awrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
-        return await handler(self._widen(request))
+        request, widened = self._widen(request)
+        result = await handler(request)
+        return self._fit(result) if widened else result

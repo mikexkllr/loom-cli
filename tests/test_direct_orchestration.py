@@ -151,3 +151,48 @@ def test_direct_orchestrator_and_subagents_get_a_read_window(monkeypatch):
 def test_a_delegating_orchestrator_keeps_short_reads(monkeypatch):
     _bundle, main, _subs = _build(monkeypatch, orchestration="delegate")
     assert "ReadWindow" not in _mw_names(main)
+
+
+def _read(lines, start=1):
+    from deepagents.backends.utils import format_content_with_line_numbers
+    from langchain_core.messages import ToolMessage
+
+    return ToolMessage(content=format_content_with_line_numbers(lines, start_line=start), tool_call_id="1", name="read_file")
+
+
+def test_a_default_read_stops_at_50kb_on_a_line_boundary():
+    from loom.middleware.read_window import MAX_CHARS, ReadWindow
+
+    gcode = [f"G1 X{i}.123 Y{i * 2}.456 E{i}.0001 F1800" for i in range(2000)]
+    out = ReadWindow(2000)._fit(_read(gcode)).content
+    body, note = out.rsplit("\n\n", 1)
+    assert len(body) <= MAX_CHARS
+    last = int(body.rsplit("\n", 1)[-1].split()[0])
+    assert body.rsplit("\n", 1)[-1].endswith(gcode[last - 1])  # a whole line
+    assert f"lines 1–{last} shown" in note and f"offset={last}" in note
+
+
+def test_a_default_read_that_fills_the_window_says_the_file_may_go_on():
+    from loom.middleware.read_window import ReadWindow
+
+    out = ReadWindow(100)._fit(_read([f"line {i}" for i in range(100)], start=201)).content
+    assert out.endswith("[Lines 201–300 shown; the file may go on. Read on with offset=300.]")
+    short = _read(["a", "b"])
+    assert ReadWindow(100)._fit(short).content == short.content
+
+
+def test_only_a_read_loom_widened_is_capped():
+    from types import SimpleNamespace
+
+    from loom.middleware.read_window import ReadWindow
+
+    class Req(SimpleNamespace):
+        def override(self, **kw):
+            return Req(**{**self.__dict__, **kw})
+
+    big = _read([f"x = {i}" * 40 for i in range(2000)])
+    mw = ReadWindow(2000)
+    asked = Req(tool_call={"name": "read_file", "args": {"file_path": "/a", "limit": 2000}, "id": "1"})
+    assert mw.wrap_tool_call(asked, lambda r: big).content == big.content
+    default = Req(tool_call={"name": "read_file", "args": {"file_path": "/a"}, "id": "1"})
+    assert "Read stopped at 50 KB" in mw.wrap_tool_call(default, lambda r: big).content
