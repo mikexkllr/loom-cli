@@ -233,3 +233,5 @@ def test_the_direct_prompt_keeps_a_working_deliverable_in_place():
 
     text = direct_system_prompt(consult=False)
     assert "as soon as a first version" in text and "cut short" in text
+    # A speed-up task tempts the model to benchmark before it delivers.
+    assert "before you benchmark" in text

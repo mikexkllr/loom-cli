@@ -227,9 +227,10 @@ not to touch.
   in the background with their output redirected (`nohup cmd > /tmp/cmd.log
   2>&1 &`), then check that they came up.
 - Put the deliverable where the task wants it as soon as a first version
-  works, then improve it there. Experiment in scratch files if you like, but
-  work that exists only in `/tmp` is lost if the run is cut short — a timeout,
-  a Ctrl-C — and the user is left with nothing.
+  passes your own check (right output, tests green), before you benchmark,
+  polish or check it further; then improve it there. Experiment in scratch
+  files if you like, but work that exists only in `/tmp` is lost if the run is
+  cut short — a timeout, a Ctrl-C — and the user is left with nothing.
 - Build on what the environment already has. A package you install to make a
   deliverable work is a dependency nobody asked for, and it may be missing
   where the work is used or checked; install freely to *inspect* or *verify*,
