@@ -517,7 +517,10 @@ def cmd_report(_args) -> int:
                   "each, run at the same time against the same server (so under the same "
                   "load). Tasks: `--tasks local` — all easy tasks plus a seeded sample of "
                   "medium ones a local model can finish inside the official timeout. "
-                  "One trial per task, so a single task's result is noisy; read the totals.", ""]
+                  "Each row is one trial per task, so a single task's result is noisy: read "
+                  "the totals, and the pooled table when a harness has run more than once. "
+                  "A `-retry` job reruns only the trials that went ungraded (a setup timeout, "
+                  "a Docker daemon that died), later and usually under a lighter load.", ""]
         seen = {t for c in local.values() for t in c}
         lines += _tables(local, meta, cost_note=[
             "Nothing here is billed: every call ran on the local model."

@@ -16,9 +16,11 @@
   local Splash model the delegating orchestrator wrote 4–16K reasoning tokens
   per brief, its subagents re-discovered the environment, and it ran out the
   15-minute clock on tasks opencode solved in 4½. Measured again with direct
-  orchestration, every harness on the same local model at the same time:
-  Loom passed 10 of 15 tasks, Claude Code 10 and OpenCode 9. On the 9 all three
-  passed, Loom was fastest on 6 (30.8 minutes in all, against 30.9 and 41.6).
+  orchestration, every harness on the same local model at the same time,
+  three rounds of 15–16 tasks: Loom passed 31 of 47, OpenCode 31 and Claude
+  Code 33 — a tie (paired sign test against Claude Code p = 0.75). On the 26
+  task-rounds all three passed, Loom was fastest 13 times, OpenCode 8 and
+  Claude Code 5.
   Plan mode keeps a direct orchestrator read-only; airgap never goes direct (its point is the
   orchestrator never seeing code); a cloud orchestrator still delegates.
 
@@ -118,6 +120,14 @@
   `evals/results/<bench>/REPORT.md` (Terminal-Bench 2.1 and SWE-bench Pro). `scripts/eval.py` and its three fixture tasks are
   gone — nothing published could be compared against them.
 
+- **Local-only evals: Loom, Claude Code and OpenCode on one local model.**
+  `tbench.py run loom-local|claude-local|opencode-local --tasks local` points
+  every harness at the same Splash server through `evals/splash_proxy.py`
+  (Splash refuses the `host.docker.internal` Host header). Runs tagged
+  `--tag r2`, `r3`… are pooled per harness in the report. A trial whose agent
+  hit its time limit and whose grader then hit its own counts as a fail: Harbor
+  records no reward for it, but the grader started on what the agent left.
+
 - **`LOOM_USAGE_LOG=<file>`: the per-call record behind every receipt.** Each
   model call (role, context window, model, input, cached and output tokens),
   each tool call (who made it), and the size of each summary a subagent or the
@@ -183,6 +193,21 @@ Found running Terminal-Bench 2.1:
   (`block_reason=OTHER`, on security CTF tasks) returns an empty message and no
   usage; Loom closed it "✔ turn complete" and `loom "task"` exited 0. It now
   says the provider may have blocked the prompt, closes as failed, and exits 1.
+- **A direct orchestrator builds on what the environment already has.** On
+  `openssl-selfsigned-cert` it `pip install`ed `cryptography` to write the
+  checker the task asked for, and the grader's clean environment had no such
+  package. The prompt now says a package installed to make a deliverable work
+  is a dependency nobody asked for: install freely to inspect or verify, and
+  say so plainly if the result itself needs something new. Both runs since
+  passed, the first writing the checker with the standard library's `ssl`.
+- **The deliverable goes where the task wants it before it is polished.** On
+  `query-optimize` Loom drafted the answer in `/tmp`, kept refining it there,
+  and ran out of time with nothing at `/app/sol.sql`; a second run had a
+  correct query at minute 7, then spent the rest benchmarking. A Ctrl-C leaves
+  a user with the same nothing. A version that passes the agent's own check
+  (right output, tests green) now goes in place before any benchmarking,
+  polishing or further checking. Checked on that task: the file was in place
+  three minutes in, and the run finished on its own at 9.7 minutes.
 - **Gemini 4 Argon is priced.** It billed at the unknown-model fallback
   ($3/$15, marked estimated); it is now its list price, $4/$20 per MTok with
   cached input 95% off.

@@ -661,22 +661,29 @@ checkout into each task container; `evals/tbench.py` runs Loom and reference
 harnesses on the same models and writes `evals/results/<bench>/REPORT.md`. See
 [evals/README.md](evals/README.md).
 
-Fully local, every harness on one Qwen4-35B-A3B served by Splash on a Mac, at
-the same time and under the same load (15 tasks, one trial each):
+Fully local: every harness on one Qwen4-35B-A3B served by Splash on a Mac,
+the three of them at the same time against the same server. Three rounds of
+15–16 tasks; the second and third rounds share 13 tasks with the first:
 
-| Harness | Passed | Median time on a pass | Billed |
-|---|---|---|---|
-| Loom (direct orchestration) | 10 / 15 | 2.6 min | $0 |
-| OpenCode | 9 / 15 | 2.7 min | $0 |
-| Claude Code | 10 / 15 | 4.6 min | $0 |
+| Harness | Round 1 | Round 2 | Round 3 | All rounds | Median time on a pass | Billed |
+|---|---|---|---|---|---|---|
+| Loom (direct orchestration) | 10 / 15 | 10 / 16 | 11 / 16 | 31 / 47 (66%) | 2.9 min | $0 |
+| OpenCode | 9 / 15 | 11 / 16 | 11 / 16 | 31 / 47 (66%) | 2.7 min | $0 |
+| Claude Code | 10 / 15 | 13 / 16 | 10 / 16 | 33 / 47 (70%) | 4.3 min | $0 |
 
-On the 9 tasks all three passed, Loom was fastest on 6 and took 30.8 minutes
-in all, against 30.9 for OpenCode and 41.6 for Claude Code. One trial per task
-is noisy: read it as "on par, and quick", not as a ranking. The delegating
-design Loom used before scored 1 of its first 3 tasks, timing out where
-OpenCode finished in minutes. That is why a local orchestrator now works
-directly. Per-task results are in
-[evals/results/tb21/REPORT.md](evals/results/tb21/REPORT.md).
+Read it as a tie. Compared task by task in the same round, Loom passed 4
+tasks Claude Code failed and Claude Code passed 6 that Loom failed (sign test
+p = 0.75); against OpenCode it was 4 each way. On the 26 task-rounds all three
+passed, Loom was fastest 13 times, OpenCode 8 and Claude Code 5. Loom's build
+moved between rounds as its failures were read: round 1 predates the 50 KB
+read cap and the rule against shipping a dependency nobody asked for; round 3
+ran the first wording of the rule to put a deliverable in place early, which
+a speed-up task then showed was too loose (now reworded). The delegating design Loom used before scored 1 of its first 3 tasks, timing
+out where OpenCode finished in minutes; that is why a local orchestrator now
+works directly. Per-task results and the caveats (a time limit that starts the
+grader without stopping the agent, retries of trials a dead Docker daemon left
+ungraded) are in [evals/results/tb21/REPORT.md](evals/results/tb21/REPORT.md)
+and [evals/README.md](evals/README.md).
 
 ### One-shot
 

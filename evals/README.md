@@ -118,3 +118,15 @@ for direction.
   `tbench.py run loom-local --wheel-dir evals/.build-x --tag x`.
 - Local-only configs share one Splash server, so running several at once slows
   every trial. Compare configs that ran at the same time, under the same load.
+- Harbor's agent time limit starts the grader but does not stop the agent:
+  the agent's process, and anything it launched, keeps running in the
+  container while the tests run. A "passed at the limit" row can include work
+  finished during grading, for every harness alike.
+- A trial whose agent hit its limit and whose grader then hit its own counts
+  as a **fail**, not ungraded. Harbor records only the first error and no
+  reward, but the grader did start on what the agent left, and ran out of time
+  on it: a solution too slow to check, or the agent's leftover processes
+  taking the CPU.
+- A `<config>-retry` job replaces only that config's ungraded trials (setup
+  timeouts, a Docker daemon that died), never a pass or a fail. Retries run
+  later, usually under a lighter load than the trials they replace.
