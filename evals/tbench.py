@@ -29,7 +29,8 @@ import tarfile
 import tempfile
 import tomllib
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -176,6 +177,7 @@ def _dataset_dir() -> Path:
     return target
 
 
+@cache
 def _tasks_meta() -> dict[str, dict]:
     out = {}
     for f in sorted(_dataset_dir().glob("*/task.toml")):
@@ -184,6 +186,7 @@ def _tasks_meta() -> dict[str, dict]:
             "difficulty": d["metadata"]["difficulty"],
             "category": d["metadata"].get("category", ""),
             "timeout": d["agent"]["timeout_sec"],
+            "verifier_timeout": (d.get("verifier") or {}).get("timeout_sec"),
         }
     return out
 
@@ -321,7 +324,36 @@ def _reward(result: dict) -> float | None:
     rewards = vr.get("rewards") or {}
     if "reward" in rewards:
         return float(rewards["reward"])
+    if _grader_ran_out_after_agent(result):
+        return 0.0
     return None
+
+
+def _seconds(phase: dict | None) -> float | None:
+    phase = phase or {}
+    started, finished = phase.get("started_at"), phase.get("finished_at")
+    if not (started and finished):
+        return None
+    return (datetime.fromisoformat(finished) - datetime.fromisoformat(started)).total_seconds()
+
+
+def _grader_ran_out_after_agent(result: dict) -> bool:
+    """The agent hit its time limit, then the grader hit its own.
+
+    Harbor keeps only the first error (the AgentTimeoutError) and no reward,
+    so the trial looks like an infrastructure failure that a retry may redo.
+    It is not one: the grader started on what the agent left, and ran out of
+    time on it — a solution too slow to check, or the agent's own processes,
+    still running after its limit, starving the grader of CPU. That is the
+    agent's result, so it counts as a fail, for every harness alike.
+    """
+    exc = (result.get("exception_info") or {}).get("exception_type")
+    graded_for = _seconds(result.get("verifier"))
+    if exc != "AgentTimeoutError" or graded_for is None:
+        return False
+    task = result.get("task_name", "").split("/")[-1]
+    limit = _tasks_meta().get(task, {}).get("verifier_timeout")
+    return bool(limit) and graded_for >= 0.99 * limit
 
 
 def _loom_cost(trial: Path) -> float | None:
@@ -368,13 +400,7 @@ def collect() -> dict[str, dict[str, dict]]:
                 continue
             ctx = (res.get("agent_result") or {})
             exc = res.get("exception_info") or {}
-            phase = res.get("agent_execution") or {}
-            started, finished = phase.get("started_at"), phase.get("finished_at")
-            secs = None
-            if started and finished:
-                from datetime import datetime
-
-                secs = (datetime.fromisoformat(finished) - datetime.fromisoformat(started)).total_seconds()
+            secs = _seconds(res.get("agent_execution"))
             rows[config][task] = {
                 "reward": _reward(res),
                 "exception": exc.get("exception_type"),
