@@ -1,0 +1,1060 @@
+{
+  "claude-local": {
+    "chess-best-move": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": null,
+      "in": 166939,
+      "out": 8145,
+      "meta": {},
+      "seconds": 899.996876,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/chess-best-move__UcuCv4h"
+    },
+    "cobol-modernization": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.693737,
+      "in": 432338,
+      "out": 16663,
+      "meta": {},
+      "seconds": 556.062111,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/cobol-modernization__EjH2zA7"
+    },
+    "fix-git": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.21705900000000003,
+      "in": 157003,
+      "out": 2620,
+      "meta": {},
+      "seconds": 140.319852,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/fix-git__BTfE8tJ"
+    },
+    "gcode-to-text": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": null,
+      "in": 1028929,
+      "out": 25104,
+      "meta": {},
+      "seconds": 899.987021,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/gcode-to-text__nW3eieh"
+    },
+    "headless-terminal": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 1.3624839999999998,
+      "in": 1265581,
+      "out": 26219,
+      "meta": {},
+      "seconds": 783.731978,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/headless-terminal__yav8CNV"
+    },
+    "largest-eigenval": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": null,
+      "in": 97465,
+      "out": 30607,
+      "meta": {},
+      "seconds": 900.018061,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/largest-eigenval__KMdeTDG"
+    },
+    "modernize-scientific-stack": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.115359,
+      "in": 74280,
+      "out": 2223,
+      "meta": {},
+      "seconds": 47.266554,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/modernize-scientific-stack__sSn52dk"
+    },
+    "multi-source-data-merger": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.16029600000000002,
+      "in": 88970,
+      "out": 3830,
+      "meta": {},
+      "seconds": 100.545343,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/multi-source-data-merger__NtqoVAs"
+    },
+    "nginx-request-logging": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.201588,
+      "in": 102960,
+      "out": 4164,
+      "meta": {},
+      "seconds": 112.582308,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/nginx-request-logging__Grv2yzy"
+    },
+    "openssl-selfsigned-cert": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.1253,
+      "in": 93946,
+      "out": 2466,
+      "meta": {},
+      "seconds": 59.901436,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/openssl-selfsigned-cert__L6BbfiK"
+    },
+    "overfull-hbox": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.5307410000000001,
+      "in": 342668,
+      "out": 11281,
+      "meta": {},
+      "seconds": 430.765801,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/overfull-hbox__AqjMXPA"
+    },
+    "polyglot-c-py": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.315162,
+      "in": 127623,
+      "out": 8607,
+      "meta": {},
+      "seconds": 177.530151,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/polyglot-c-py__jdz9vGg"
+    },
+    "prove-plus-comm": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.173198,
+      "in": 132138,
+      "out": 1916,
+      "meta": {},
+      "seconds": 56.419011,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/prove-plus-comm__ZnZdLtt"
+    },
+    "query-optimize": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.360249,
+      "in": 300620,
+      "out": 7013,
+      "meta": {},
+      "seconds": 363.160108,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/query-optimize__Gj53UKf"
+    },
+    "sqlite-with-gcov": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.4407800000000001,
+      "in": 474094,
+      "out": 4950,
+      "meta": {},
+      "seconds": 158.380409,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/sqlite-with-gcov__DKiYJxz"
+    },
+    "vulnerable-secret": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.203052,
+      "in": 138071,
+      "out": 2609,
+      "meta": {},
+      "seconds": 74.005304,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-local/vulnerable-secret__qSfbzMh"
+    }
+  },
+  "claude-local-r2": {
+    "chess-best-move": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.365078,
+      "in": 214716,
+      "out": 8426,
+      "meta": {},
+      "seconds": 326.924235,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/chess-best-move__GSRd6yn"
+    },
+    "cobol-modernization": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": null,
+      "in": 754289,
+      "out": 28704,
+      "meta": {},
+      "seconds": 900.001067,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/cobol-modernization__5DMVmLD"
+    },
+    "fix-git": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.12100899999999998,
+      "in": 119442,
+      "out": 1423,
+      "meta": {},
+      "seconds": 54.260036,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/fix-git__GARyhdC"
+    },
+    "gcode-to-text": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": null,
+      "in": 1132176,
+      "out": 19845,
+      "meta": {},
+      "seconds": 900.057471,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/gcode-to-text__QmX5Vyt"
+    },
+    "headless-terminal": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.46715,
+      "in": 204962,
+      "out": 13492,
+      "meta": {},
+      "seconds": 371.116532,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/headless-terminal__qbeAWRC"
+    },
+    "largest-eigenval": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": null,
+      "in": 1189627,
+      "out": 32320,
+      "meta": {},
+      "seconds": 900.019707,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/largest-eigenval__88TzSzD"
+    },
+    "modernize-scientific-stack": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.12249400000000002,
+      "in": 89197,
+      "out": 2261,
+      "meta": {},
+      "seconds": 61.002355,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/modernize-scientific-stack__D3xeti2"
+    },
+    "multi-source-data-merger": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.15326099999999998,
+      "in": 71564,
+      "out": 3977,
+      "meta": {},
+      "seconds": 98.159213,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/multi-source-data-merger__bG6cjGD"
+    },
+    "nginx-request-logging": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.20966300000000002,
+      "in": 139944,
+      "out": 3887,
+      "meta": {},
+      "seconds": 118.953066,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/nginx-request-logging__NQsM4X3"
+    },
+    "openssl-selfsigned-cert": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.166393,
+      "in": 152325,
+      "out": 2848,
+      "meta": {},
+      "seconds": 70.697363,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/openssl-selfsigned-cert__6DNt6zi"
+    },
+    "overfull-hbox": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.81111,
+      "in": 709788,
+      "out": 13722,
+      "meta": {},
+      "seconds": 409.290233,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/overfull-hbox__D5xEzLb"
+    },
+    "polyglot-c-py": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.28660399999999997,
+      "in": 130408,
+      "out": 8244,
+      "meta": {},
+      "seconds": 255.114277,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/polyglot-c-py__dbxCEUi"
+    },
+    "prove-plus-comm": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.134576,
+      "in": 122660,
+      "out": 2140,
+      "meta": {},
+      "seconds": 39.964782,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/prove-plus-comm__SVfbiHp"
+    },
+    "query-optimize": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.7144549999999998,
+      "in": 547358,
+      "out": 15673,
+      "meta": {},
+      "seconds": 517.183351,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/query-optimize__pEaveeg"
+    },
+    "sqlite-with-gcov": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.488577,
+      "in": 557302,
+      "out": 4891,
+      "meta": {},
+      "seconds": 162.499129,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/sqlite-with-gcov__9okJcXb"
+    },
+    "vulnerable-secret": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.24637900000000001,
+      "in": 153799,
+      "out": 2648,
+      "meta": {},
+      "seconds": 94.686444,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/claude-local-r2-local/vulnerable-secret__5D2i5eY"
+    }
+  },
+  "loom-local": {
+    "chess-best-move": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 140598,
+        "local_output_tokens": 10679,
+        "llm_calls_by_role": {
+          "orchestrator": 8
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 2,
+          "orchestrator:execute": 4,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 289.581219,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/chess-best-move__25kYeMQ"
+    },
+    "cobol-modernization": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 856319,
+        "local_output_tokens": 32887,
+        "llm_calls_by_role": {
+          "orchestrator": 26
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 2,
+          "orchestrator:ls": 1,
+          "orchestrator:execute": 24,
+          "orchestrator:write_todos": 1
+        },
+        "loom_exit_code": null
+      },
+      "seconds": 899.995458,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/cobol-modernization__UKnAs4c"
+    },
+    "fix-git": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 119745,
+        "local_output_tokens": 3068,
+        "llm_calls_by_role": {
+          "orchestrator": 10
+        },
+        "tool_calls": {
+          "orchestrator:execute": 9,
+          "orchestrator:read_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 100.362357,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/fix-git__rfHzovW"
+    },
+    "gcode-to-text": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 1018712,
+        "local_output_tokens": 25757,
+        "llm_calls_by_role": {
+          "orchestrator": 25
+        },
+        "tool_calls": {
+          "orchestrator:ls": 1,
+          "orchestrator:execute": 24
+        },
+        "loom_exit_code": null
+      },
+      "seconds": 900.008937,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/gcode-to-text__uwH43mB"
+    },
+    "headless-terminal": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 477672,
+        "local_output_tokens": 19302,
+        "llm_calls_by_role": {
+          "orchestrator": 22
+        },
+        "tool_calls": {
+          "orchestrator:ls": 1,
+          "orchestrator:read_file": 1,
+          "orchestrator:execute": 11,
+          "orchestrator:write_todos": 4,
+          "orchestrator:write_file": 3,
+          "orchestrator:edit_file": 2
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 689.828631,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/headless-terminal__yrz8f2n"
+    },
+    "largest-eigenval": {
+      "reward": 1.0,
+      "exception": "AgentTimeoutError",
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 468046,
+        "local_output_tokens": 26284,
+        "llm_calls_by_role": {
+          "orchestrator": 21
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 2,
+          "orchestrator:execute": 16,
+          "orchestrator:write_todos": 2,
+          "orchestrator:write_file": 2
+        },
+        "loom_exit_code": null
+      },
+      "seconds": 900.00202,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/largest-eigenval__86EyQUk"
+    },
+    "modernize-scientific-stack": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 50547,
+        "local_output_tokens": 2865,
+        "llm_calls_by_role": {
+          "orchestrator": 5
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 4,
+          "orchestrator:execute": 3,
+          "orchestrator:write_file": 2
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 82.139027,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/modernize-scientific-stack__CpnHkdC"
+    },
+    "multi-source-data-merger": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 70453,
+        "local_output_tokens": 4820,
+        "llm_calls_by_role": {
+          "orchestrator": 7
+        },
+        "tool_calls": {
+          "orchestrator:execute": 3,
+          "orchestrator:ls": 1,
+          "orchestrator:write_todos": 2,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 79.660643,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/multi-source-data-merger__2seCjZH"
+    },
+    "nginx-request-logging": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 219645,
+        "local_output_tokens": 4974,
+        "llm_calls_by_role": {
+          "orchestrator": 15
+        },
+        "tool_calls": {
+          "orchestrator:execute": 7,
+          "orchestrator:ls": 1,
+          "orchestrator:write_todos": 4,
+          "orchestrator:read_file": 1,
+          "orchestrator:edit_file": 2,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 126.88079,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/nginx-request-logging__WvMfoM7"
+    },
+    "openssl-selfsigned-cert": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 79411,
+        "local_output_tokens": 3863,
+        "llm_calls_by_role": {
+          "orchestrator": 8
+        },
+        "tool_calls": {
+          "orchestrator:execute": 6,
+          "orchestrator:ls": 1,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 100.196828,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/openssl-selfsigned-cert__HdMbHwC"
+    },
+    "overfull-hbox": {
+      "reward": 1.0,
+      "exception": "AgentTimeoutError",
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 929094,
+        "local_output_tokens": 17161,
+        "llm_calls_by_role": {
+          "orchestrator": 34
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 6,
+          "orchestrator:execute": 25,
+          "orchestrator:write_todos": 3,
+          "orchestrator:write_file": 1,
+          "orchestrator:edit_file": 1
+        },
+        "loom_exit_code": null
+      },
+      "seconds": 750.018128,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/overfull-hbox__taWWRgz"
+    },
+    "polyglot-c-py": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 351175,
+        "local_output_tokens": 17092,
+        "llm_calls_by_role": {
+          "orchestrator": 18
+        },
+        "tool_calls": {
+          "orchestrator:write_todos": 4,
+          "orchestrator:ls": 1,
+          "orchestrator:execute": 12,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 433.43144,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/polyglot-c-py__myetgLA"
+    },
+    "prove-plus-comm": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 84860,
+        "local_output_tokens": 2234,
+        "llm_calls_by_role": {
+          "orchestrator": 10
+        },
+        "tool_calls": {
+          "orchestrator:ls": 1,
+          "orchestrator:read_file": 1,
+          "orchestrator:write_todos": 4,
+          "orchestrator:execute": 3,
+          "orchestrator:edit_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 52.791476,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/prove-plus-comm__wdEhFnx"
+    },
+    "query-optimize": {
+      "reward": 1.0,
+      "exception": "AgentTimeoutError",
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 1818830,
+        "local_output_tokens": 30874,
+        "llm_calls_by_role": {
+          "orchestrator": 58
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 1,
+          "orchestrator:ls": 1,
+          "orchestrator:execute": 38,
+          "orchestrator:write_todos": 1,
+          "orchestrator:write_file": 18
+        },
+        "loom_exit_code": null
+      },
+      "seconds": 900.007919,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/query-optimize__gat6BtV"
+    },
+    "sqlite-with-gcov": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 464408,
+        "local_output_tokens": 5357,
+        "llm_calls_by_role": {
+          "orchestrator": 23
+        },
+        "tool_calls": {
+          "orchestrator:execute": 18,
+          "orchestrator:ls": 1,
+          "orchestrator:write_todos": 4,
+          "orchestrator:read_file": 3
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 230.50004,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/sqlite-with-gcov__bfMgpRF"
+    },
+    "vulnerable-secret": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 164989,
+        "local_output_tokens": 3062,
+        "llm_calls_by_role": {
+          "orchestrator": 9
+        },
+        "tool_calls": {
+          "orchestrator:ls": 1,
+          "orchestrator:execute": 6,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 163.43935,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-local/vulnerable-secret__vjkpDeV"
+    }
+  },
+  "loom-local-r2": {
+    "chess-best-move": {
+      "reward": 0.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 320899,
+        "local_output_tokens": 10499,
+        "llm_calls_by_role": {
+          "orchestrator": 20
+        },
+        "tool_calls": {
+          "orchestrator:ls": 1,
+          "orchestrator:read_file": 3,
+          "orchestrator:execute": 17
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 832.774328,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/chess-best-move__hYMFxBf"
+    },
+    "cobol-modernization": {
+      "reward": 1.0,
+      "exception": "AgentTimeoutError",
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 441063,
+        "local_output_tokens": 30911,
+        "llm_calls_by_role": {
+          "orchestrator": 15
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 2,
+          "orchestrator:ls": 1,
+          "orchestrator:execute": 13,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": null
+      },
+      "seconds": 900.001169,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/cobol-modernization__G2ebkdQ"
+    },
+    "fix-git": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 197251,
+        "local_output_tokens": 4226,
+        "llm_calls_by_role": {
+          "orchestrator": 14
+        },
+        "tool_calls": {
+          "orchestrator:write_todos": 4,
+          "orchestrator:execute": 9
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 119.18708,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/fix-git__g7LTctX"
+    },
+    "gcode-to-text": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 1215812,
+        "local_output_tokens": 17606,
+        "llm_calls_by_role": {
+          "orchestrator": 20
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 1,
+          "orchestrator:execute": 18,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": null
+      },
+      "seconds": 900.058837,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/gcode-to-text__tiMv4VQ"
+    },
+    "headless-terminal": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 250181,
+        "local_output_tokens": 13709,
+        "llm_calls_by_role": {
+          "orchestrator": 15
+        },
+        "tool_calls": {
+          "orchestrator:ls": 1,
+          "orchestrator:read_file": 1,
+          "orchestrator:execute": 6,
+          "orchestrator:write_todos": 4,
+          "orchestrator:write_file": 2,
+          "orchestrator:edit_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 362.654443,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/headless-terminal__DaxXAVs"
+    },
+    "largest-eigenval": {
+      "reward": 0.0,
+      "exception": "AgentTimeoutError",
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 1071042,
+        "local_output_tokens": 31509,
+        "llm_calls_by_role": {
+          "orchestrator": 33
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 2,
+          "orchestrator:execute": 29,
+          "orchestrator:write_todos": 1,
+          "orchestrator:write_file": 1,
+          "orchestrator:edit_file": 1
+        },
+        "loom_exit_code": null
+      },
+      "seconds": 900.019583,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/largest-eigenval__wPY2pFY"
+    },
+    "modernize-scientific-stack": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 79548,
+        "local_output_tokens": 2496,
+        "llm_calls_by_role": {
+          "orchestrator": 8
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 4,
+          "orchestrator:execute": 4,
+          "orchestrator:write_file": 2
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 84.876055,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/modernize-scientific-stack__ZXf8Eeb"
+    },
+    "multi-source-data-merger": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 56632,
+        "local_output_tokens": 3784,
+        "llm_calls_by_role": {
+          "orchestrator": 6
+        },
+        "tool_calls": {
+          "orchestrator:ls": 2,
+          "orchestrator:execute": 4,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 102.348945,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/multi-source-data-merger__xFycUU6"
+    },
+    "nginx-request-logging": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 253359,
+        "local_output_tokens": 6730,
+        "llm_calls_by_role": {
+          "orchestrator": 17
+        },
+        "tool_calls": {
+          "orchestrator:execute": 8,
+          "orchestrator:write_todos": 5,
+          "orchestrator:read_file": 1,
+          "orchestrator:edit_file": 3
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 162.584057,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/nginx-request-logging__3KpAPVa"
+    },
+    "openssl-selfsigned-cert": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 163604,
+        "local_output_tokens": 5037,
+        "llm_calls_by_role": {
+          "orchestrator": 15
+        },
+        "tool_calls": {
+          "orchestrator:execute": 8,
+          "orchestrator:ls": 1,
+          "orchestrator:write_todos": 5,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 81.644278,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/openssl-selfsigned-cert__DJ2e5ph"
+    },
+    "overfull-hbox": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 417356,
+        "local_output_tokens": 11824,
+        "llm_calls_by_role": {
+          "orchestrator": 18
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 4,
+          "orchestrator:execute": 11,
+          "orchestrator:write_todos": 4
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 365.275594,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/overfull-hbox__usDWBkt"
+    },
+    "polyglot-c-py": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 450682,
+        "local_output_tokens": 15172,
+        "llm_calls_by_role": {
+          "orchestrator": 22
+        },
+        "tool_calls": {
+          "orchestrator:ls": 1,
+          "orchestrator:write_todos": 3,
+          "orchestrator:execute": 11,
+          "orchestrator:write_file": 1,
+          "orchestrator:read_file": 2,
+          "orchestrator:edit_file": 7
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 341.656211,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/polyglot-c-py__Fct4bdk"
+    },
+    "prove-plus-comm": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 58210,
+        "local_output_tokens": 1757,
+        "llm_calls_by_role": {
+          "orchestrator": 7
+        },
+        "tool_calls": {
+          "orchestrator:read_file": 1,
+          "orchestrator:ls": 1,
+          "orchestrator:execute": 4,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 41.928106,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/prove-plus-comm__VLxqiwH"
+    },
+    "query-optimize": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 1088478,
+        "local_output_tokens": 26602,
+        "llm_calls_by_role": {
+          "orchestrator": 40
+        },
+        "tool_calls": {
+          "orchestrator:execute": 33,
+          "orchestrator:read_file": 1,
+          "orchestrator:write_todos": 5,
+          "orchestrator:write_file": 1
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 830.477987,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/query-optimize__VpoKLPM"
+    },
+    "sqlite-with-gcov": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 680797,
+        "local_output_tokens": 6726,
+        "llm_calls_by_role": {
+          "orchestrator": 25
+        },
+        "tool_calls": {
+          "orchestrator:execute": 18,
+          "orchestrator:ls": 1,
+          "orchestrator:write_todos": 6
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 331.713565,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/sqlite-with-gcov__ZnDqunL"
+    },
+    "vulnerable-secret": {
+      "reward": 1.0,
+      "exception": null,
+      "cost": 0.0,
+      "in": 0,
+      "out": 0,
+      "meta": {
+        "local_input_tokens": 137476,
+        "local_output_tokens": 2858,
+        "llm_calls_by_role": {
+          "orchestrator": 10
+        },
+        "tool_calls": {
+          "orchestrator:ls": 1,
+          "orchestrator:execute": 8
+        },
+        "loom_exit_code": "0"
+      },
+      "seconds": 75.300504,
+      "trial": "jobs/tb21-muse-glimmer-1.5-30b/loom-local-r2-local/vulnerable-secret__z55viiR"
+    }
+  }
+}

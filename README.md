@@ -662,6 +662,13 @@ checkout into each task container; `evals/tbench.py` runs Loom and reference
 harnesses on the same models and writes `evals/results/<bench>/REPORT.md`. See
 [evals/README.md](evals/README.md).
 
+Fully local on Muse Glimmer 1.5 30B, Loom and Claude Code on the same Mac and
+model at the same time, two rounds of 16 tasks: Loom solved 27 of 32, Claude
+Code 26 of 32. That is a tie, and Claude Code was faster. Four of Loom's
+solutions came from runs that hit the time limit, none of Claude Code's.
+Setup, every task and the caveats:
+[BENCHMARK.md](evals/results/tb21-muse-glimmer-1.5-30b/BENCHMARK.md).
+
 Fully local: every harness on one Qwen4-35B-A3B served by Splash on a Mac,
 the three of them at the same time against the same server. Three rounds of
 15–16 tasks; the second and third rounds share 13 tasks with the first:
