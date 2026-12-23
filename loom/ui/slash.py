@@ -7,6 +7,7 @@ string, and returns ``True`` if the loop should continue (always, except
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -228,15 +229,30 @@ def _mode(session: "Session", args: str) -> bool:
     return True
 
 
+def _unquote(command: str) -> str:
+    """``command`` without the quotes around all of it. Quotes that belong to
+    it stay: the ones around ``'a' = 'a'`` are no pair."""
+    command = command.strip()
+    if command[:1] not in ("'", '"') or not command:
+        return command
+    if len(command) > 1 and command[-1] == command[0] and command[0] not in command[1:-1]:
+        return command[1:-1].strip()
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return command.strip("\"'")  # a quote that was never closed
+    return words[0] if len(words) == 1 else command
+
+
 def parse_loop_args(args: str) -> tuple[int, str, str | None]:
     """``/loop [N] <prompt> [--until "cmd"]`` → (max_iters, prompt, until)."""
     until = None
     if args.strip().startswith("--until "):
-        until = args.strip()[len("--until ") :].strip().strip("\"'") or None
+        until = args.strip()[len("--until ") :].strip()
         args = ""
     elif " --until " in args:
         args, _, until = args.partition(" --until ")
-        until = until.strip().strip("\"'") or None
+    until = _unquote(until or "") or None
     parts = args.split(maxsplit=1)
     max_iters = 10
     if parts and parts[0].isdigit():

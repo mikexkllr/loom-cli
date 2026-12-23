@@ -8,6 +8,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+from urllib.parse import urlsplit
 
 from loom.core import settings as settings_mod
 from loom.desktop.store import home
@@ -107,6 +108,13 @@ def _credential_keys() -> dict[str, str]:
     return {**keys, "LOOM_SEARCH_API_KEY": "Web search key (Tavily)"}
 
 
+def _origin(url: str) -> str:
+    """Where ``url`` points, without the credentials a query, a path or a user
+    part may hold."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
+
+
 def settings_view() -> dict:
     from loom.core import providers, telemetry
     from loom.core.config import EFFORTS
@@ -142,7 +150,7 @@ def settings_view() -> dict:
             for p in providers.PROVIDERS if p.env_vars
         ],
         "search": {"key": "LOOM_SEARCH_API_KEY", "set": is_set("LOOM_SEARCH_API_KEY")},
-        "mcp": [{"name": n, "enabled": s.enabled, "target": s.url or " ".join([s.command, *s.args])}
+        "mcp": [{"name": n, "enabled": s.enabled, "target": _origin(s.url) if s.url else s.command}
                 for n, s in settings.mcp_servers.items()],
         "privacy": telemetry.current_mode(),
     }

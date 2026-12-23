@@ -187,7 +187,7 @@ def serve(model_id: str, endpoint: str = DEFAULT_ENDPOINT, *, timeout: float = S
     cfg.USER_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     log = open(log_path(), "a", encoding="utf-8")  # noqa: SIM115 — handed to the child
     try:
-        subprocess.Popen(  # noqa: S603 — fixed argv, resolved binary
+        proc = subprocess.Popen(  # noqa: S603 — fixed argv, resolved binary
             [binary, *serve_command(model_id, endpoint)[1:]],
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -201,6 +201,8 @@ def serve(model_id: str, endpoint: str = DEFAULT_ENDPOINT, *, timeout: float = S
     while time.monotonic() < deadline:
         if is_ready(endpoint):
             return True
+        if proc.poll() is not None:
+            return False  # a bad model or a taken port; the log says which
         time.sleep(1.0)
     return False
 

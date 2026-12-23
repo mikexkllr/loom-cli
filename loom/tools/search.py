@@ -42,5 +42,5 @@ def web_search(query: str, max_results: int = 5) -> str:
 
     lines = []
     for item in data.get("results", [])[:max_results]:
-        lines.append(f"- {item.get('title', '?')} ({item.get('url', '')})\n  {item.get('content', '')[:300]}")
+        lines.append(f"- {item.get('title', '?')} ({item.get('url', '')})\n  {(item.get('content') or '')[:300]}")
     return "\n".join(lines) if lines else "(no results)"

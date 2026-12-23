@@ -41,7 +41,8 @@ class ArtifactStore:
         return self.offload(content, label=label)
 
     def read(self, ref_or_path: str) -> str:
-        path = ref_or_path.replace("artifact://", "").strip("[] ")
+        """The text behind a path, or behind the reference :meth:`offload` gave."""
+        path = ref_or_path.replace("artifact://", "").split(" | ", 1)[0].strip("[] ")
         return Path(path).read_text(encoding="utf-8")
 
 

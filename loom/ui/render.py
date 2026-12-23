@@ -238,7 +238,7 @@ def choices(console: Console, options, *, title: str | None = None) -> None:
         console.print(line)
 
 
-def confirm(console: Console, question: str, *, default: bool = True, on_eof: bool = False) -> bool:
+def confirm(console: Console, question: str, *, default: bool = True, on_eof: bool | None = False) -> bool:
     """A yes/no prompt that survives having no one to ask.
 
     Piped input, CI, and a closed stdin all make :class:`rich.prompt.Confirm`
@@ -246,13 +246,18 @@ def confirm(console: Console, question: str, *, default: bool = True, on_eof: bo
     it could simply have declined. ``on_eof`` is what to assume then, and it
     defaults to *no* — every caller here guards something with a side effect
     (a multi-gigabyte download, an install), and silently doing that because
-    nobody answered is the wrong way to be wrong.
+    nobody answered is the wrong way to be wrong. ``None`` raises instead, for
+    a question where "no" is an answer that gets recorded.
     """
     from rich.prompt import Confirm
 
     try:
         return bool(Confirm.ask(question, default=default, console=console))
-    except (EOFError, KeyboardInterrupt, OSError):
+    except (EOFError, KeyboardInterrupt, OSError) as exc:
+        if on_eof is None:
+            if isinstance(exc, OSError):
+                raise EOFError(str(exc)) from exc
+            raise
         return on_eof
 
 

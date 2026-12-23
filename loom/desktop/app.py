@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -57,7 +58,7 @@ def adopt_login_path() -> None:
     try:
         out = subprocess.run(  # noqa: S603 — the user's own login shell
             [shell, "-ilc", f'printf "{mark}%s{mark}" "$PATH"'],
-            capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL,
+            capture_output=True, encoding="utf-8", errors="replace", timeout=5, stdin=subprocess.DEVNULL,
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return
@@ -85,7 +86,12 @@ def run(*, browser: bool = False, port: int = 0) -> None:
         if browser or not has_window():
             _in_browser(server)
         else:
-            _in_window(server)
+            try:
+                _in_window(server)
+            except Exception as exc:  # noqa: BLE001 — pywebview without GTK, Qt or WebView2
+                print(f"No window could be opened ({exc}).", file=sys.stderr)
+                server.host_app.pick_folder = None
+                _in_browser(server)
     finally:
         server.host_app.shutdown()
         server.shutdown()
@@ -149,6 +155,15 @@ def _quote(command: list[str]) -> str:
     return shlex.join(command)
 
 
+def _quote_exec(arg: str) -> str:
+    """One argument of a desktop entry's Exec line: only double quotes quote
+    there, and the line is unescaped once more as a string."""
+    if re.fullmatch(r"[\w@+=:,./-]+", arg, re.ASCII):
+        return arg
+    quoted = re.sub(r'(["`$\\])', r"\\\1", arg)
+    return '"' + quoted.replace("\\", "\\\\").replace("%", "%%") + '"'
+
+
 def _mac_launcher(command: list[str]) -> Path:
     from loom import __version__
 
@@ -183,7 +198,7 @@ def _linux_launcher(command: list[str]) -> Path:
     shutil.copyfile(HERE / "web" / "icon.svg", icon)
     entry = data / "applications" / "loom-desktop.desktop"
     entry.parent.mkdir(parents=True, exist_ok=True)
-    line = _quote(command).replace("%", "%%")
+    line = " ".join(_quote_exec(part) for part in command)
     entry.write_text(
         "[Desktop Entry]\nType=Application\nName=Loom\nComment=Hybrid local and cloud AI assistant\n"
         f"Exec={line}\nIcon=loom-desktop\nCategories=Development;\nTerminal=false\n",

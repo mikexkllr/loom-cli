@@ -184,16 +184,27 @@ def main(
         _maybe_offer_update()
 
     sandbox.set_root(root)
-    settings = _load_settings_or_exit(root)
-    if effort is not None:
-        from loom.core.config import EFFORTS
 
-        effort = effort.strip().lower()
-        if effort not in EFFORTS:
-            render.note(console, f"--effort takes {', '.join(EFFORTS)}", kind="bad")
-            raise typer.Exit(2)
-        settings.models.effort = effort
-    thread = _thread_to_resume(root, continue_=continue_, resume=resume)
+    def prepare() -> tuple:
+        settings = _load_settings_or_exit(root)
+        if effort is not None:
+            from loom.core.config import EFFORTS
+
+            wanted = effort.strip().lower()
+            if wanted not in EFFORTS:
+                render.note(console, f"--effort takes {', '.join(EFFORTS)}", kind="bad")
+                raise typer.Exit(2)
+            settings.models.effort = wanted
+        return settings, _thread_to_resume(root, continue_=continue_, resume=resume)
+
+    if output_format == "json":
+        _run_task_json(
+            prepare, prompt, plan=plan, local_only=local_only, airgap=airgap, yolo=yolo,
+            accept_edits=accept_edits, loop=loop, until=until,
+            advisor_threshold=advisor_threshold, root=root,
+        )
+        return
+    settings, thread = prepare()
 
     if not prompt:
         from loom.ui import repl
@@ -211,13 +222,6 @@ def main(
         )
         raise typer.Exit()
 
-    if output_format == "json":
-        _run_task_json(
-            settings, prompt, plan=plan, local_only=local_only, airgap=airgap, yolo=yolo,
-            accept_edits=accept_edits, loop=loop, until=until,
-            advisor_threshold=advisor_threshold, root=root, resume=thread,
-        )
-        return
     _run_task(
         settings, prompt, plan=plan, local_only=local_only, airgap=airgap, yolo=yolo,
         accept_edits=accept_edits, loop=loop, until=until,
@@ -225,11 +229,12 @@ def main(
     )
 
 
-def _run_task_json(settings, prompt: str, **kw) -> None:
+def _run_task_json(prepare, prompt: str, **kw) -> None:
     """`--output-format json`: the run renders as usual, but to stderr, and
     stdout carries exactly one JSON object — the answer, the session to `-r`
     back into, and the cost receipt — whatever the outcome. The exit code is the
-    one a text run would give."""
+    one a text run would give. ``prepare`` returns the settings and the thread
+    to resume; it can fail too, and that has to come out as JSON as well."""
     import contextlib
     import json
     import sys
@@ -241,11 +246,20 @@ def _run_task_json(settings, prompt: str, **kw) -> None:
     code = 0
     try:
         with contextlib.redirect_stdout(sys.stderr):
-            _run_task(settings, prompt, _holder=holder, **kw)
+            settings, thread = prepare()
+            _run_task(settings, prompt, _holder=holder, resume=thread, **kw)
     except typer.Exit as exc:
         code = exc.exit_code
     except SystemExit as exc:
         code = exc.code if isinstance(exc.code, int) else 1
+    except KeyboardInterrupt:
+        code = 130
+    except Exception as exc:
+        from loom.core import telemetry
+
+        print(f"{type(exc).__name__}: {settings_mod.explain(exc)}", file=sys.stderr)
+        telemetry.report("task.json", exc)
+        code = 1
     session = holder.get("session")
     final = getattr(session, "last_answer", None)
     result = task_result(session, final, code=code, seconds=time.monotonic() - started)
@@ -394,7 +408,7 @@ def _load_settings_or_exit(root: str):
         culprit = _broken_settings_file(root)
         where = f" in {culprit}" if culprit else ""
         render.note(console, f"settings could not be loaded{where}", kind="bad")
-        console.print(f"  [loom.muted]{escape(' '.join(str(exc).split())[:400])}[/loom.muted]")
+        console.print(f"  [loom.muted]{escape(' '.join(settings_mod.explain(exc).split())[:400])}[/loom.muted]")
         raise typer.Exit(2)
 
 
@@ -530,6 +544,9 @@ def _run_task(
         telemetry.report("startup.runtime", exc)
         telemetry.flush()
         raise typer.Exit(1)
+    except KeyboardInterrupt:
+        render.note(session.console, "interrupted", kind="warn")
+        raise typer.Exit(130)
 
     out = session.console
     if settings.ui.show_fleet_panel:

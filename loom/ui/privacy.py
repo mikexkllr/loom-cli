@@ -284,7 +284,7 @@ def run(
                 style="loom.warn",
             )
         )
-        if not render.confirm(console, "  send full traces?", default=False):
+        if not render.confirm(console, "  send full traces?", default=False, on_eof=None):
             consent.mode = "errors" if (consent.sentry_dsn or tel.DEFAULT_SENTRY_DSN) else "none"
             render.note(console, f"kept at [loom.warp]{tel.mode_info(consent.mode).label}[/loom.warp]")
         else:
@@ -359,7 +359,7 @@ def ask_project(console: Console, root: str | Path = ".", *, consent: Consent | 
     console.print(render.kv([("project", Text(key, style="loom.text"))]))
     # Declining is the safe answer, so it is the default: someone who hits
     # Enter to get past this has not agreed to send their employer's code.
-    share = render.confirm(console, "  share from this project?", default=False, on_eof=False)
+    share = render.confirm(console, "  share from this project?", default=False, on_eof=None)
     tel.record_project(root, share, consent)
     render.note(
         console,

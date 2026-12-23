@@ -268,7 +268,11 @@ def apply(result: UpdateCheck, *, console) -> None:
         console.file.flush()
     except Exception:
         pass
-    _swap_and_leave(tmp_path, running, None)
+    try:
+        _swap_and_leave(tmp_path, running, None)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def apply_and_relaunch(result: UpdateCheck, *, console, argv: list[str]) -> None:

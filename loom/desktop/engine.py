@@ -570,7 +570,7 @@ def main(root: str, options_json: str) -> int:
         settings = settings_mod.load_settings(root)
         session = DesktopSession(settings, root, options, emit)
     except Exception as exc:  # noqa: BLE001 — the page is the only place to say it
-        emit({"type": "error", "text": f"{type(exc).__name__}: {exc}"})
+        emit({"type": "error", "text": f"{type(exc).__name__}: {settings_mod.explain(exc)}"})
         return 1
     from loom.core import telemetry
 

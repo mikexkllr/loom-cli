@@ -23,7 +23,7 @@ _MENTION_RE = re.compile(r"@([A-Za-z0-9_\-./]+)")
 def _git_files(root: Path) -> list[str] | None:
     try:
         out = subprocess.run(
-            ["git", "ls-files"], cwd=root, capture_output=True, text=True, timeout=10
+            ["git", "-c", "core.fsmonitor=false", "ls-files"], cwd=root, capture_output=True, text=True, timeout=10
         )
         if out.returncode != 0:
             return None

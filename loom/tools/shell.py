@@ -196,6 +196,9 @@ class LoomShellBackend(LocalShellBackend):
                     else "For long-running commands, re-run using the timeout parameter."
                 )
                 partial = _read(out, self._max_output_bytes)
+                errors = _read(err, self._max_output_bytes).strip()
+                if errors:
+                    partial = "\n".join([*([partial] if partial else []), *(f"[stderr] {line}" for line in errors.split("\n"))])
                 tail = f"\nOutput before the timeout:\n{partial}" if partial else ""
                 return ExecuteResponse(
                     output=(
@@ -220,8 +223,9 @@ class LoomShellBackend(LocalShellBackend):
             parts.extend(f"[stderr] {line}" for line in stderr.strip().split("\n"))
         output = "\n".join(parts) if parts else "<no output>"
         truncated = False
-        if len(output) > self._max_output_bytes:
-            output = output[: self._max_output_bytes]
+        encoded = output.encode("utf-8")
+        if len(encoded) > self._max_output_bytes:
+            output = encoded[: self._max_output_bytes].decode("utf-8", errors="ignore")
             output += f"\n\n... Output truncated at {self._max_output_bytes} bytes."
             truncated = True
         if returncode != 0:

@@ -276,12 +276,14 @@ class Session:
         self._memory_sent = False
         self._root_sent = False
         self.pending_shell = []
+        self.pending_context = None
         # New thread_id => the checkpointer's prior state is no longer referenced.
         self.thread_id = sessions_mod.new_thread_id()
 
     def resume(self, thread_id: str) -> None:
         """Continue ``thread_id``: its checkpointed history is the context."""
         self.thread_id = thread_id
+        self.pending_context = None
         self._memory_sent = True  # the resumed thread already has its context
         self._root_sent = False  # the project may have moved, and older threads lack it
 
@@ -433,7 +435,7 @@ class Session:
         mem = self.memory_path()
         if mem is not None:
             try:
-                parts.append(f"[Project memory — {mem.name}]\n{mem.read_text(encoding='utf-8')}")
+                parts.append(f"[Project memory — {mem.name}]\n{mem.read_text(encoding='utf-8', errors='replace')}")
             except OSError:
                 pass
         # Losing the repo map costs the orchestrator its one cheap view of
@@ -588,10 +590,12 @@ class Session:
         except ModuleNotFoundError as exc:
             self.console.print(f"[loom.bad.b]missing dependency:[/loom.bad.b] {escape(str(exc))} — run `uv sync`")
             telemetry.report("bundle.dependency", exc)
+            self.last_turn_failed = True
             return None
         except Exception as exc:
             self.console.print(f"[loom.bad.b]could not start orchestrator:[/loom.bad.b] {escape(str(exc))}")
             telemetry.report("bundle.build", exc)
+            self.last_turn_failed = True
             return None
 
         # `user_prompt_submit` hooks see the prompt as typed, before anything is

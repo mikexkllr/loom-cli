@@ -207,6 +207,22 @@
 
 ### Fixed
 
+- **`--local-only` could run in the cloud.** With a cloud model in the
+  `general-purpose` role, a local-only session ran on it and was billed. It now
+  refuses to start and says which setting to change.
+- **`--output-format json` prints its object on every failure**, including a
+  broken settings file, no session to continue, and Ctrl-C while starting.
+- **Consent:** Ctrl-C at the "send full traces?" warning turned crash reports
+  on where a build has a default address; it now changes nothing. An
+  unanswered project question is asked again.
+- `/clear` and `/resume` after `/compact` no longer carry the old summary into
+  the other conversation. `/loop --until` keeps the command's own quotes. A
+  `LOOM.md` that isn't UTF-8 no longer fails every turn. A command that times
+  out reports its stderr too. Listing a project's files no longer runs a
+  `core.fsmonitor` program named in its `.git/config`.
+- **Release builds** had been cancelled since 21 December because GitHub
+  retired the `macos-14` runner; Apple Silicon now builds on `macos-15`.
+
 - **`@image.png` no longer pastes the image as text.** A mention was always
   read as UTF-8, so a screenshot arrived as a page of replacement characters.
   An image mention now tells the model to open it with `read_file`, which

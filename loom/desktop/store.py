@@ -197,6 +197,8 @@ class Store:
             return dict(self.prefs)
 
     def add_project(self, path: str) -> str:
+        if not path:
+            raise ValueError("choose a folder first")
         root = str(Path(path).expanduser().resolve())
         if not Path(root).is_dir():
             raise ValueError(f"not a folder: {root}")

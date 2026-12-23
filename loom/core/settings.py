@@ -294,3 +294,16 @@ def set_value(dotted_key: str, value: str, root: str | Path = ".") -> Settings:
     with USER_SETTINGS_PATH.open("w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
     return load_settings(root)
+
+
+def explain(exc: BaseException) -> str:
+    """What went wrong, for a message that leaves the process. A validation
+    error quotes the value it refused, and in settings that can be a key."""
+    from pydantic import ValidationError
+
+    if isinstance(exc, ValidationError):
+        found = exc.errors(include_input=False, include_url=False, include_context=False)
+        return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in found)
+    if isinstance(exc, KeyError) and exc.args:
+        return str(exc.args[0])  # str() of one adds quotes
+    return str(exc)

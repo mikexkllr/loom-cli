@@ -12,6 +12,7 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import secrets
 import subprocess
 import sys
@@ -25,6 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
+from loom.core import settings as settings_mod
 from loom.desktop.store import Store
 
 WEB = Path(__file__).parent / "web"
@@ -96,6 +98,7 @@ class Chat:
         self.running = False
         self.approvals: dict[str, dict] = {}
         self.queued: list[dict] = []
+        self.gone = False  # deleted: whatever the engine still says is dropped
         self.stale = False  # settings changed: restart the engine before the next turn
         self.used = time.monotonic()
         self._stderr: deque[str] = deque(maxlen=40)
@@ -114,7 +117,9 @@ class Chat:
             self.host.bus.publish(self.id, event)
 
     def announce(self) -> None:
-        self.host.bus.publish("", {"type": "chat", "chat": self.summary()})
+        with self.lock:
+            if not self.gone:
+                self.host.bus.publish("", {"type": "chat", "chat": self.summary()})
 
     def summary(self) -> dict:
         return {**self.row, "status": self.status(), "queued": [m["text"] for m in self.queued]}
@@ -207,6 +212,8 @@ class Chat:
                 self._on_event({"type": "turn_end", "status": "failed", "receipt": None})
             return
         with self.lock:
+            if self.gone:
+                return
             if kind == "approval":
                 self.approvals[event["id"]] = event
             elif kind == "approval_done":
@@ -237,9 +244,11 @@ class Chat:
         self.announce()
 
     def _start(self, message: dict) -> None:
+        # Before ``running``: a stale engine is only replaced between turns, and
+        # a start that fails must leave the chat able to try again.
+        self.ensure_engine()
         self.running = True
         row = self.row
-        self.ensure_engine()
         previews = [f"data:{i['mime']};base64,{i['data']}" for i in message["images"]]
         self.emit({"type": "user", "text": message["text"], "images": previews, "at": time.time()})
         self.host.store.update(
@@ -253,7 +262,11 @@ class Chat:
         with self.lock:
             if self.running or not self.queued:
                 return
-            self._start(self.queued.pop(0))
+            message = self.queued.pop(0)
+            try:
+                self._start(message)
+            except OSError as exc:
+                self.emit({"type": "notice", "level": "bad", "text": f"The engine did not start, so this was not sent: {message['text']}\n{exc}"})
         self.announce()
 
     def set_options(self, changes: dict) -> None:
@@ -320,7 +333,10 @@ class Host:
         return chat
 
     def delete(self, chat_id: str) -> None:
-        self.chat(chat_id).close()
+        chat = self.chat(chat_id)
+        with chat.lock:
+            chat.gone = True
+        chat.close()
         with self._lock:
             self._chats.pop(chat_id, None)
         self.store.delete(chat_id)
@@ -398,22 +414,55 @@ class Host:
         if project not in self.store.prefs.get("projects", []):
             raise ValueError("not an open project")
 
+        env = dict(os.environ)
+
         def git(*args: str) -> str:
             done = subprocess.run(  # noqa: S603, S607
                 ["git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", *args],
-                cwd=project, capture_output=True, text=True, errors="replace", timeout=20,
+                cwd=project, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, env=env,
             )
             return done.stdout if done.returncode == 0 else ""
 
         if not git("rev-parse", "--is-inside-work-tree"):
             return {"git": False, "branch": "", "diff": "", "untracked": []}
+        env.update(_without_filters(git("config", "--show-scope", "-z", "--get-regexp", r"^filter\.")))
         base = "HEAD" if git("rev-parse", "--verify", "HEAD") else "--cached"
-        diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-color", base, "--", ".")
+        diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=dirty", base, "--", ".")
         untracked = git("ls-files", "--others", "--exclude-standard").splitlines()
         return {
             "git": True, "branch": git("rev-parse", "--abbrev-ref", "HEAD").strip(),
             "diff": diff[:600_000], "truncated": len(diff) > 600_000, "untracked": untracked[:200],
         }
+
+
+def _without_filters(listing: str) -> dict[str, str]:
+    """The environment that switches off the content filters a repository's own
+    config names. `git diff` runs them, and looking at a folder must not start a
+    program that came with it. Git LFS, set up per repository, stays on."""
+    fields = listing.split("\0")
+    off = []
+    for scope, entry in zip(fields[::2], fields[1::2], strict=False):
+        key, _, value = entry.partition("\n")
+        if scope in ("local", "worktree") and not re.fullmatch(r"git-lfs (clean|smudge)( --skip)? -- %f|git-lfs filter-process( --skip)?", value):
+            # A required filter that is empty would be an error instead.
+            off.append((key, "false" if key.endswith(".required") else ""))
+    have = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    env = {"GIT_CONFIG_COUNT": str(have + len(off))} if off else {}
+    for i, (key, value) in enumerate(off, have):
+        env |= {f"GIT_CONFIG_KEY_{i}": key, f"GIT_CONFIG_VALUE_{i}": value}
+    return env
+
+
+def _whole(value: Any) -> Any:
+    """``value`` with half emoji replaced: UTF-8 cannot carry them, so one in a
+    title would make the chat list impossible to send or save."""
+    if isinstance(value, str):
+        return value if value.isascii() else value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, list):
+        return [_whole(v) for v in value]
+    if isinstance(value, dict):
+        return {_whole(k): _whole(v) for k, v in value.items()}
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -454,6 +503,9 @@ class Handler(BaseHTTPRequestHandler):
         pass  # request lines carry the token once; and nobody reads them
 
     # ----- access
+    def _is_token(self, given: str) -> bool:
+        return secrets.compare_digest(given.encode("utf-8", "replace"), self.server.token.encode())
+
     def _allowed(self) -> bool:
         port = self.server.server_address[1]
         if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
@@ -461,7 +513,7 @@ class Handler(BaseHTTPRequestHandler):
         cookies = dict(
             part.strip().split("=", 1) for part in (self.headers.get("Cookie") or "").split(";") if "=" in part
         )
-        if not secrets.compare_digest(cookies.get(f"loom_{port}", ""), self.server.token):
+        if not self._is_token(cookies.get(f"loom_{port}", "")):
             return False
         if self.command != "GET":
             return self.headers.get("Origin") in (self.server.origin, f"http://localhost:{port}")
@@ -493,7 +545,7 @@ class Handler(BaseHTTPRequestHandler):
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         port = self.server.server_address[1]
         if url.path == "/" and "token" in query:
-            if self.headers.get("Host") == f"127.0.0.1:{port}" and secrets.compare_digest(query["token"], self.server.token):
+            if self.headers.get("Host") == f"127.0.0.1:{port}" and self._is_token(query["token"]):
                 self.send_response(HTTPStatus.SEE_OTHER)
                 self.send_header("Set-Cookie", f"loom_{port}={self.server.token}; HttpOnly; SameSite=Strict; Path=/")
                 self.send_header("Location", "/")
@@ -504,8 +556,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._refuse(403, "Open Loom from its own window.")
         try:
             self._get(url.path, query)
-        except (KeyError, ValueError) as exc:
-            self._refuse(404, str(exc.args[0] if exc.args else exc))
+        except (ConnectionError, TimeoutError):
+            raise  # the page left
+        except (KeyError, ValueError, OSError, subprocess.SubprocessError) as exc:
+            self._refuse(404, settings_mod.explain(exc))
 
     def _get(self, path: str, query: dict) -> None:
         app = self.server.host_app
@@ -584,17 +638,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._refuse(403, "Open Loom from its own window.")
         try:
             length = int(self.headers.get("Content-Length") or 0)
+            if length < 0:
+                return self._refuse(400, "That is no length.")
             if length > _MAX_BODY:
                 return self._refuse(413, "That is larger than 40 MB.")
-            body = json.loads(self.rfile.read(length) or b"{}")
+            body = _whole(json.loads(self.rfile.read(length) or b"{}"))
             if not isinstance(body, dict):
                 raise ValueError("expected an object")
             result = self._post([unquote(p) for p in urlparse(self.path).path.strip("/").split("/")], body)
             self._json(result if result is not None else {"ok": True})
         except KeyError as exc:
-            self._refuse(404, str(exc.args[0] if exc.args else exc))
+            self._refuse(404, settings_mod.explain(exc))
+        except (ConnectionError, TimeoutError):
+            raise
+        except (TypeError, AttributeError):
+            self._refuse(400, "That request is malformed.")
         except (ValueError, RuntimeError, OSError) as exc:
-            self._refuse(400, str(exc))
+            self._refuse(400, settings_mod.explain(exc))
 
     def _post(self, parts: list[str], body: dict) -> Any:
         app = self.server.host_app
