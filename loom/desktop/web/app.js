@@ -19,7 +19,8 @@ const app = {
   images: [],
   files: [],
   unread: new Set(),
-  loading: 0,
+  loading: 0, // the ticket of the chat being opened
+  tickets: 0,
 };
 
 // ---------------------------------------------------------------- talking to the host
@@ -340,7 +341,7 @@ function drawChats() {
 $("search").oninput = drawChats;
 
 async function open(id) {
-  const ticket = ++app.loading;
+  const ticket = (app.loading = ++app.tickets);
   Object.assign(app, { current: id, draft: null });
   app.unread.delete(id);
   const log = el("div");
@@ -359,7 +360,11 @@ async function open(id) {
     app.loading = 0;
     view.early.filter(([seq]) => seq > snap.seq).forEach(([, e]) => view.add(e));
     toEnd();
-  } catch (error) { app.loading = 0; fail(error); }
+  } catch (error) {
+    if (ticket !== app.loading) return; // another chat was opened meanwhile
+    app.loading = 0;
+    fail(error);
+  }
   $("input").focus();
 }
 

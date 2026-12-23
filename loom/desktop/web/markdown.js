@@ -15,32 +15,40 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+const PARENS = "\\([^\\s()<>]*\\)"; // one balanced level, as in …/Loom_(disambiguation)
 const INLINE = new RegExp(
   [
-    "(`+)([\\s\\S]*?[^`])\\1(?!`)",                       // code
-    "!?\\[([^\\]\\n]*)\\]\\(<?([^\\s)>]+)>?(?:\\s+\"[^\"]*\")?\\)", // link / image
-    "\\*\\*(?=\\S)([\\s\\S]*?\\S)\\*\\*",                 // bold
-    "~~(?=\\S)([\\s\\S]*?\\S)~~",                         // strike
-    "\\*(?=[^\\s*])([^*\\n]*?[^\\s*])\\*(?!\\*)",         // italic *
-    "(?<![\\w])_(?=\\S)([^_\\n]*?\\S)_(?![\\w])",         // italic _
-    "(https?:\\/\\/[^\\s<>\"'`)\\]]+[^\\s<>\"'`)\\].,;:!?])", // bare url
+    "\\\\(?<escaped>[!-\\/:-@\\[-`{-~])",
+    // The run of backticks is taken whole or not at all: letting it shrink is cubic.
+    "(?<!`)(?<ticks>`+)(?!`)(?<code>[\\s\\S]*?[^`])\\k<ticks>(?!`)",
+    `!?\\[(?<label>[^\\]\\n]*)\\]\\(<?(?<href>(?:[^\\s()>]|${PARENS})+)>?(?:\\s+"[^"]*")?\\)`,
+    "\\*\\*\\*(?=\\S)(?<both>[\\s\\S]*?\\S)\\*\\*\\*",
+    "\\*\\*(?=\\S)(?<bold>[\\s\\S]*?\\S)\\*\\*",
+    "~~(?=\\S)(?<strike>[\\s\\S]*?\\S)~~",
+    "\\*(?=[^\\s*])(?<star>[^*\\n]*?[^\\s*])\\*(?!\\*)",
+    "(?<![\\p{L}\\p{N}_])_(?=\\S)(?<under>[^_\\n]*?\\S)_(?![\\p{L}\\p{N}_])",
+    `(?<bare>https?:\\/\\/(?:[^\\s<>"'\`()\\]]|${PARENS})*(?:[^\\s<>"'\`()\\].,;:!?]|${PARENS}))`,
   ].join("|"),
-  "g",
+  "gu",
 );
 
-export function inline(text) {
+// `links: false` inside a link's own label.
+export function inline(text, links = true) {
   const out = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {
     if (m.index > last) out.push(text.slice(last, m.index));
     last = m.index + m[0].length;
-    if (m[2] !== undefined) out.push(el("code", {}, m[2].trim() || m[2]));
-    else if (m[4] !== undefined) out.push(link(m[4], m[3] || m[4]));
-    else if (m[5] !== undefined) out.push(el("strong", {}, ...inline(m[5])));
-    else if (m[6] !== undefined) out.push(el("s", {}, ...inline(m[6])));
-    else if (m[7] !== undefined) out.push(el("em", {}, ...inline(m[7])));
-    else if (m[8] !== undefined) out.push(el("em", {}, ...inline(m[8])));
-    else out.push(link(m[9], m[9]));
+    const g = m.groups;
+    if (g.escaped !== undefined) out.push(g.escaped);
+    else if (g.code !== undefined) out.push(el("code", {}, g.code.trim() || g.code));
+    else if (g.href !== undefined) out.push(...(links ? [link(g.href, g.label ? inline(g.label, false) : g.href)] : inline(g.label, false)));
+    else if (g.both !== undefined) out.push(el("strong", {}, el("em", {}, ...inline(g.both, links))));
+    else if (g.bold !== undefined) out.push(el("strong", {}, ...inline(g.bold, links)));
+    else if (g.strike !== undefined) out.push(el("s", {}, ...inline(g.strike, links)));
+    else if (g.star !== undefined) out.push(el("em", {}, ...inline(g.star, links)));
+    else if (g.under !== undefined) out.push(el("em", {}, ...inline(g.under, links)));
+    else out.push(links ? link(g.bare, g.bare) : g.bare);
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
@@ -92,19 +100,27 @@ function fence(lang, code, closed, onPreview) {
     el("pre", {}, el("code", {}, ...highlight(code))));
 }
 
+// A backtick fence has no backticks in its language: ```foo``` is inline code.
+const FENCE = /^\s{0,3}(`{3,}(?!.*`)|~{3,})\s*(.*)$/;
+const BLOCK = /^\s{0,3}(#{1,6}\s|>)/;
+const DEEPEST = 40; // quotes and lists inside each other; further in, it is text
 const LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const TABLE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const cells = (row) => row.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
 
-export function markdown(text, onPreview) {
+const startsTable = (lines, i) => lines[i].includes("|") && i + 1 < lines.length && lines[i + 1].includes("-") &&
+  TABLE.test(lines[i + 1]) && cells(lines[i]).length === cells(lines[i + 1]).length;
+
+export function markdown(text, onPreview, depth = 0) {
+  if (depth > DEEPEST) return [el("p", {}, text)];
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const out = [];
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
-    let m = line.match(/^\s{0,3}(`{3,}|~{3,})\s*(.*)$/);
+    let m = line.match(FENCE);
     if (m) {
       const body = [];
       const end = new RegExp(`^\\s{0,3}${m[1][0]}{${m[1].length},}\\s*$`);
@@ -123,11 +139,10 @@ export function markdown(text, onPreview) {
     if (/^\s{0,3}>/.test(line)) {
       const body = [];
       while (i < lines.length && /^\s{0,3}>/.test(lines[i])) body.push(lines[i++].replace(/^\s{0,3}>\s?/, ""));
-      out.push(el("blockquote", {}, ...markdown(body.join("\n"), onPreview)));
+      out.push(el("blockquote", {}, ...markdown(body.join("\n"), onPreview, depth + 1)));
       continue;
     }
-    if (line.includes("|") && i + 1 < lines.length && lines[i + 1].includes("-") && TABLE.test(lines[i + 1]) &&
-        cells(line).length === cells(lines[i + 1]).length) {
+    if (startsTable(lines, i)) {
       const align = cells(lines[i + 1]).map((c) => (/^:.*:$/.test(c) ? "center" : /:$/.test(c) ? "right" : ""));
       const row = (tag, src) => el("tr", {}, cells(src).slice(0, align.length).map((c, n) => el(tag, { class: align[n] }, ...inline(c))));
       const head = row("th", line);
@@ -138,14 +153,14 @@ export function markdown(text, onPreview) {
       continue;
     }
     if (LIST.test(line)) {
-      const [list, next] = readList(lines, i, onPreview);
+      const [list, next] = readList(lines, i, onPreview, depth);
       out.push(list);
       i = next;
       continue;
     }
     const para = [];
-    while (i < lines.length && lines[i].trim() && !/^\s{0,3}(#{1,6}\s|>|`{3,}|~{3,})/.test(lines[i]) &&
-           !RULE.test(lines[i]) && !(para.length && LIST.test(lines[i]))) para.push(lines[i++]);
+    while (i < lines.length && lines[i].trim() && !BLOCK.test(lines[i]) && !FENCE.test(lines[i]) &&
+           !RULE.test(lines[i]) && !(para.length && (LIST.test(lines[i]) || startsTable(lines, i)))) para.push(lines[i++]);
     if (!para.length) para.push(lines[i++]);
     const nodes = [];
     para.forEach((p, n) => {
@@ -160,7 +175,7 @@ export function markdown(text, onPreview) {
   return out;
 }
 
-function readList(lines, start, onPreview) {
+function readList(lines, start, onPreview, depthOfList) {
   const first = lines[start].match(LIST);
   const base = first[1].length;
   const ordered = /\d/.test(first[2]);
@@ -175,17 +190,21 @@ function readList(lines, start, onPreview) {
     while (i < lines.length) {
       const depth = lines[i].match(/^\s*/)[0].length;
       if (!lines[i].trim()) {
-        const next = lines[i + 1] ?? "";
-        if (next.trim() && next.match(/^\s*/)[0].length > base) { body.push(""); i++; continue; }
+        let ahead = i + 1;
+        while (ahead < lines.length && !lines[ahead].trim()) ahead++;
+        if (ahead < lines.length && lines[ahead].match(/^\s*/)[0].length > base) {
+          while (i < ahead) { body.push(""); i++; }
+          continue;
+        }
         break;
       }
       if (depth > base) body.push(lines[i++].slice(Math.min(depth, indent)));
-      else if (!LIST.test(lines[i]) && !/^\s{0,3}(#{1,6}\s|>|`{3,})/.test(lines[i])) body.push(lines[i++]);
+      else if (!LIST.test(lines[i]) && !BLOCK.test(lines[i]) && !FENCE.test(lines[i])) body.push(lines[i++]);
       else break;
     }
     const task = body[0].match(/^\[([ xX])\]\s+(.*)$/);
     if (task) body[0] = task[2];
-    let nodes = markdown(body.join("\n"), onPreview);
+    let nodes = markdown(body.join("\n"), onPreview, depthOfList + 1);
     if (nodes[0]?.tagName === "P") nodes = [...nodes[0].childNodes, ...nodes.slice(1)];
     list.append(el("li", { class: task ? "task" : undefined },
       task && el("input", { type: "checkbox", disabled: true, checked: task[1] !== " " }), nodes));
@@ -226,7 +245,7 @@ export class Streaming {
     lines.pop(); // the last line may still grow
     lines.forEach((line, n) => {
       pos += line.length + 1;
-      if (/^\s{0,3}(`{3,}|~{3,})/.test(line)) fenced = !fenced;
+      if (FENCE.test(line)) fenced = !fenced;
       const next = lines[n + 1];
       if (!fenced && !line.trim() && next !== undefined && next.trim() && !/^\s/.test(next) && !LIST.test(next)) at = pos;
     });
