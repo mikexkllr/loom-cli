@@ -64,6 +64,11 @@ bedrock = [
     # CLAUDE_CODE_USE_BEDROCK / ANTHROPIC_BEDROCK_BASE_URL is set.
     "langchain-aws>=1.4.0",
 ]
+desktop = [
+    # Loom AI Desktop in a window of its own (WKWebView / WebView2 / WebKitGTK).
+    # Without it `loom desktop` opens the same page in the default browser.
+    "pywebview>=5.3",
+]
 vertexai = [
     # Google Vertex AI (separate from the Gemini Developer API / Google AI
     # Studio, which uses langchain-google-genai and is a base dependency).

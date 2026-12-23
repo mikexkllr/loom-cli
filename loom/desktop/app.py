@@ -1,0 +1,192 @@
+"""Loom AI Desktop's window: the host's page in the system's own web view.
+
+pywebview uses WKWebView, WebView2 or WebKitGTK, so there is no second browser
+to ship. Without it (a source install lacking the ``desktop`` extra, a machine
+with no web view) the same page opens in the default browser.
+"""
+
+from __future__ import annotations
+
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+from loom.desktop.store import home
+
+HERE = Path(__file__).parent
+
+
+class AlreadyOpen(RuntimeError):
+    """Another Loom window owns the chat index."""
+
+
+def _lock() -> Any:
+    """Hold ``~/.loom/desktop/lock`` while the app runs: two hosts would each
+    write their own idea of the chat index over the other's."""
+    fh = open(home() / "lock", "a+")  # noqa: SIM115 — held for the process's life
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        fh.close()
+        raise AlreadyOpen("Loom AI Desktop is already open.") from exc
+    return fh
+
+
+def adopt_login_path() -> None:
+    """Give an app started from the Dock the PATH a terminal has. launchd hands
+    it four system directories, so git, node, uv and Homebrew's tools — what a
+    coding agent runs all day — would all be "command not found"."""
+    if os.name == "nt" or sys.stdin is not None and sys.stdin.isatty():
+        return
+    shell = os.environ.get("SHELL") or "/bin/zsh"
+    mark = "__loom_path__"
+    try:
+        out = subprocess.run(  # noqa: S603 — the user's own login shell
+            [shell, "-ilc", f'printf "{mark}%s{mark}" "$PATH"'],
+            capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    parts = out.split(mark)
+    if len(parts) >= 3 and parts[1]:
+        have = os.environ.get("PATH", "").split(os.pathsep)
+        merged = dict.fromkeys([*parts[1].split(os.pathsep), *have])
+        os.environ["PATH"] = os.pathsep.join(p for p in merged if p)
+
+
+def has_window() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("webview") is not None
+
+
+def run(*, browser: bool = False, port: int = 0) -> None:
+    """Open the app and return when it is closed."""
+    lock = _lock()
+    adopt_login_path()
+    from loom.desktop import server as server_mod
+
+    server = server_mod.start(port)
+    try:
+        if browser or not has_window():
+            _in_browser(server)
+        else:
+            _in_window(server)
+    finally:
+        server.host_app.shutdown()
+        server.shutdown()
+        lock.close()
+
+
+def _in_browser(server: Any) -> None:
+    webbrowser.open(server.url)
+    print(f"Loom AI Desktop is open in your browser ({server.origin}). Ctrl-C closes it.", flush=True)
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+
+
+def _in_window(server: Any) -> None:
+    import webview
+
+    webview.settings["ALLOW_DOWNLOADS"] = True
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    window = webview.create_window(
+        "Loom", server.url, width=1240, height=820, min_size=(720, 480), background_color="#12161f", text_select=True,
+    )
+
+    def pick_folder() -> str | None:
+        kind = getattr(webview, "FileDialog", None)
+        chosen = window.create_file_dialog(kind.FOLDER if kind else webview.FOLDER_DIALOG)
+        if not chosen:
+            return None
+        return chosen if isinstance(chosen, str) else chosen[0]
+
+    server.host_app.pick_folder = pick_folder
+    webview.start()
+
+
+# ---------------------------------------------------------------------------
+# An icon in the Dock or the application menu, for a source install
+# ---------------------------------------------------------------------------
+
+
+def install_launcher() -> Path:
+    """Put Loom among the system's applications; returns what was written.
+
+    The released app is a bundle of its own (packaging/loom-desktop.spec). This
+    one starts the Loom that is installed right here.
+    """
+    from loom.core import update
+
+    command = [sys.executable, "desktop"] if update.is_frozen() else [
+        sys.executable, "-P", "-c", "from loom.cli.main import run; run()", "desktop"]
+    if sys.platform == "darwin":
+        return _mac_launcher(command)
+    if sys.platform.startswith("linux"):
+        return _linux_launcher(command)
+    raise RuntimeError("On Windows, use the Loom AI Desktop download, or pin `loom desktop` yourself.")
+
+
+def _quote(command: list[str]) -> str:
+    import shlex
+
+    return shlex.join(command)
+
+
+def _mac_launcher(command: list[str]) -> Path:
+    from loom import __version__
+
+    app = Path.home() / "Applications" / "Loom.app"
+    if app.exists() and not (app / "Contents" / "Resources" / "launcher").exists():
+        raise RuntimeError(f"{app} is not a launcher made by `loom desktop --install`; move it away first.")
+    shutil.rmtree(app, ignore_errors=True)
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "Resources").mkdir()
+    (app / "Contents" / "Resources" / "launcher").write_text("made by `loom desktop --install`\n")
+    shutil.copyfile(HERE / "icon.icns", app / "Contents" / "Resources" / "icon.icns")
+    with (app / "Contents" / "Info.plist").open("wb") as fh:
+        plistlib.dump(
+            {
+                "CFBundleName": "Loom", "CFBundleDisplayName": "Loom", "CFBundleIdentifier": "ai.loom.desktop.launcher",
+                "CFBundleExecutable": "loom-desktop", "CFBundleIconFile": "icon", "CFBundlePackageType": "APPL",
+                "CFBundleShortVersionString": __version__, "CFBundleVersion": __version__,
+                "NSHighResolutionCapable": True, "LSMinimumSystemVersion": "11.0",
+            },
+            fh,
+        )
+    script = app / "Contents" / "MacOS" / "loom-desktop"
+    script.write_text(f"#!/bin/sh\ncd \"$HOME\"\nexec {_quote(command)}\n", encoding="utf-8")
+    script.chmod(0o755)
+    return app
+
+
+def _linux_launcher(command: list[str]) -> Path:
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    icon = data / "icons" / "hicolor" / "scalable" / "apps" / "loom-desktop.svg"
+    icon.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(HERE / "web" / "icon.svg", icon)
+    entry = data / "applications" / "loom-desktop.desktop"
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    line = _quote(command).replace("%", "%%")
+    entry.write_text(
+        "[Desktop Entry]\nType=Application\nName=Loom\nComment=Hybrid local and cloud AI assistant\n"
+        f"Exec={line}\nIcon=loom-desktop\nCategories=Development;\nTerminal=false\n",
+        encoding="utf-8",
+    )
+    return entry

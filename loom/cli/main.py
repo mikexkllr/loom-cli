@@ -341,6 +341,43 @@ def chat(
     )
 
 
+@app.command("desktop")
+def desktop(
+    browser: bool = typer.Option(False, "--browser", help="Open in the default browser instead of a window of its own."),
+    port: int = typer.Option(0, "--port", help="Loopback port to use (default: any free one)."),
+    install: bool = typer.Option(False, "--install", help="Add Loom to your applications (macOS, Linux) and exit."),
+) -> None:
+    """Open Loom AI Desktop: chats and code sessions in a window."""
+    from loom.desktop import app as desktop_app
+
+    if install:
+        try:
+            made = desktop_app.install_launcher()
+        except (RuntimeError, OSError) as exc:
+            render.note(console, escape(str(exc)), kind="bad")
+            raise typer.Exit(1)
+        render.note(console, f"added {escape(str(made))}", kind="good")
+        return
+    if not browser and not desktop_app.has_window():
+        render.note(console, "opening in your browser — for a window of its own: `uv sync --extra desktop`", kind="tip")
+    try:
+        desktop_app.run(browser=browser, port=port)
+    except desktop_app.AlreadyOpen as exc:
+        render.note(console, str(exc), kind="warn")
+        raise typer.Exit(1)
+    except OSError as exc:
+        render.note(console, f"could not open the desktop app: {escape(str(exc))}", kind="bad")
+        raise typer.Exit(1)
+
+
+@app.command("desktop-engine", hidden=True)
+def desktop_engine(root: str, options: str) -> None:
+    """One desktop conversation over stdin/stdout (started by `loom desktop`)."""
+    from loom.desktop.engine import main as engine_main
+
+    raise typer.Exit(engine_main(root, options))
+
+
 def _load_settings_or_exit(root: str):
     """The merged settings, or a readable error naming the broken file.
 
