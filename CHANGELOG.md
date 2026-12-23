@@ -220,6 +220,7 @@
   `LOOM.md` that isn't UTF-8 no longer fails every turn. A command that times
   out reports its stderr too. Listing a project's files no longer runs a
   `core.fsmonitor` program named in its `.git/config`.
+- Plan mode no longer asks you to approve a write it refuses anyway.
 - **Release builds** had been cancelled since 21 December because GitHub
   retired the `macos-14` runner; Apple Silicon now builds on `macos-15`.
 

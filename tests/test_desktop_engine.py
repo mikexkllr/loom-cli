@@ -525,22 +525,20 @@ def test_the_mode_changes_between_turns_and_the_thread_carries_on(start):
     BRAIN.reply = on("write", WRITE)
     e = start(kind="code", mode="plan")
     assert e.turn("think about it")["plan_ready"] is True
-    # A model that writes regardless gets nowhere, whatever the user answers.
-    e.tell("send", text="write anyway")
-    e.tell("answer", id=e.wait("approval")["id"], choice="yes")
-    e.wait("turn_end", 2)
-    assert not (e.root / "a.txt").exists()
+    # A model that writes regardless gets nowhere, and nobody is asked about it.
+    e.turn("write anyway")
+    assert not (e.root / "a.txt").exists() and not e.of("approval")
 
     e.tell("options", mode="yolo")
     end = e.turn("write it")
     assert end["plan_ready"] is False
-    assert (e.root / "a.txt").exists() and len(e.of("approval")) == 1
+    assert (e.root / "a.txt").exists() and not e.of("approval")
     assert [u.rsplit("\n\n", 1)[-1] for u in BRAIN.users()] == ["think about it", "write anyway", "write it"]
 
     e.tell("options", mode="nonsense")
     e.tell("options", mode="default")
     e.tell("send", text="write once more")
-    e.tell("answer", id=e.wait("approval", 2)["id"], choice="no")
+    e.tell("answer", id=e.wait("approval")["id"], choice="no")
     assert e.wait("turn_end", 4)["status"] == "complete"
 
 

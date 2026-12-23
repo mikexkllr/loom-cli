@@ -965,6 +965,15 @@ def build_orchestrator(
     if todo_middleware is not None:
         middleware.append(todo_middleware)
 
+    # Strip whatever the filesystem allowlist could not express (airgap's
+    # read_file) and any non-filesystem tool that must not reach the model.
+    # Outside the policy gate: nobody should be asked to approve a call that is
+    # refused anyway, as a write in plan mode is.
+    from loom.middleware.tool_exclusion import ToolExclusionMiddleware
+
+    excluded_tools = _orchestrator_excluded_tools(airgap=airgap, direct=direct, plan=plan)
+    middleware.append(ToolExclusionMiddleware(excluded_tools))
+
     if loom_settings is not None:
         # Permission + hook enforcement around every tool call.
         from loom.middleware.policy import PolicyMiddleware
@@ -986,13 +995,6 @@ def build_orchestrator(
         else:
             policy_settings = loom_settings
         middleware.append(PolicyMiddleware(policy_settings, cwd=cwd))
-
-    # Strip whatever the filesystem allowlist could not express (airgap's
-    # read_file) and any non-filesystem tool that must not reach the model.
-    from loom.middleware.tool_exclusion import ToolExclusionMiddleware
-
-    excluded_tools = _orchestrator_excluded_tools(airgap=airgap, direct=direct, plan=plan)
-    middleware.append(ToolExclusionMiddleware(excluded_tools))
 
     from loom.core.statedir import project_state_dir
     from loom.middleware.stable_prefix import StablePrefix

@@ -251,6 +251,21 @@ def test_plan_mode_general_purpose_is_read_only(monkeypatch):
     assert WRITE_TOOLS <= excluded
 
 
+def test_nobody_is_asked_to_approve_what_plan_mode_refuses(monkeypatch):
+    import deepagents
+
+    seen: list = []
+    orig = deepagents.create_deep_agent
+    monkeypatch.setattr(deepagents, "create_deep_agent", lambda **kw: seen.extend(kw["middleware"]) or orig(**kw))
+    _stub_ollama(monkeypatch)
+    from loom.core.orchestrator import build_orchestrator
+
+    build_orchestrator(_settings(orchestration="direct"), plan=True)
+    kinds = [type(m) for m in seen]
+    # The first in the list is the outermost.
+    assert kinds.index(ToolExclusionMiddleware) < kinds.index(PolicyMiddleware)
+
+
 # ---------------------------------------------------------------------------
 # Legacy config key
 # ---------------------------------------------------------------------------
