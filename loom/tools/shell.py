@@ -46,7 +46,7 @@ _POSIX = os.name == "posix"
 # a terminal's Ctrl-C never reaches them: without this, interrupting a turn left
 # `pytest` or a `sleep 600` running to its timeout.
 _running: set[subprocess.Popen] = set()
-_running_lock = threading.Lock()
+_running_lock = threading.RLock()  # kill_running() also runs in a signal handler
 
 
 def kill_running() -> int:

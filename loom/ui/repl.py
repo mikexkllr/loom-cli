@@ -14,10 +14,15 @@ without reading any of the prose. Slash commands (``/help``, ``/model``,
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import itertools
+import signal
+import threading
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from rich.markup import escape
 from rich.text import Text
@@ -99,6 +104,30 @@ def _refused_by_provider(exc: BaseException) -> int | None:
             return status
         cur = cur.__cause__ or cur.__context__
     return None
+
+
+@contextlib.contextmanager
+def _stop_on_interrupt(cancel: TurnCancel) -> Iterator[None]:
+    """Make Ctrl-C stop the turn's work before it unwinds the stream.
+
+    LangGraph waits for its worker threads while the KeyboardInterrupt passes
+    through it. Cancelling only once it arrived therefore meant waiting out the
+    very shell command, generation or approval prompt it was meant to end.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def stop(signum: int, frame: Any) -> None:
+        cancel.cancel()
+        kill_running()
+        raise KeyboardInterrupt
+
+    before = signal.signal(signal.SIGINT, stop)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, before if before is not None else signal.default_int_handler)
 
 
 class Session:
@@ -183,6 +212,7 @@ class Session:
         self.last_answer: str | None = None
         self._memory_sent = False
         self._root_sent = False
+        self._cancel: TurnCancel | None = None  # the running turn's
         # Background build of the fleet (see prewarm). `_generation` moves on
         # every rebuild, so a build that finishes late is never installed over
         # the settings that replaced it.
@@ -596,7 +626,7 @@ class Session:
         run_config = self._run_config()
         # Only this turn's run carries it: a later /compact must not inherit a
         # cancelled handler.
-        cancel = TurnCancel()
+        cancel = self._cancel = TurnCancel()
         run_config["callbacks"] = [*run_config["callbacks"], cancel]
         final_text: str | None = None
         failed = False
@@ -607,7 +637,8 @@ class Session:
         self.weave.working = working
         working.start()
         try:
-            final_text = self._stream(bundle.agent, inputs, run_config)
+            with _stop_on_interrupt(cancel):
+                final_text = self._stream(bundle.agent, inputs, run_config)
             if _said_nothing(final_text, self.tracker.turn):
                 # A provider that blocks a prompt (Gemini: block_reason=OTHER on
                 # a security CTF task) answers with an empty message and no
@@ -820,7 +851,12 @@ class Session:
         if self._allow_key(tool_name, reason) in self.session_allowed:
             return True
         with self._draw_lock:
+            if self._turn_stopped():
+                return False
             return self._confirm_locked(tool_name, tool_input, reason)
+
+    def _turn_stopped(self) -> bool:
+        return self._cancel is not None and self._cancel.cancelled
 
     def _confirm_locked(self, tool_name: str, tool_input: dict, reason: str) -> "bool | tuple[bool, str]":
         allow_key = self._allow_key(tool_name, reason)
@@ -862,7 +898,7 @@ class Session:
             ],
         )
         try:
-            choice = render.ask(self.console, "", options=["1", "2", "3"], default="1")
+            choice = render.ask(self.console, "", options=["1", "2", "3"], default="1", stopped=self._turn_stopped)
         except (EOFError, KeyboardInterrupt):
             return False
         if choice == "2":
@@ -870,7 +906,7 @@ class Session:
             return True
         if choice == "3":
             try:
-                feedback = render.ask(self.console, "what should Loom do instead?", default="")
+                feedback = render.ask(self.console, "what should Loom do instead?", default="", stopped=self._turn_stopped)
             except (EOFError, KeyboardInterrupt):
                 feedback = ""
             return (False, feedback.strip())

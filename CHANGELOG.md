@@ -168,9 +168,10 @@
   client drops `reasoning_content` both ways: a thinking model looked hung, and
   between two tool calls it forgot why it made the first.
 
-- **Ctrl-C stops work at once.** A streaming model call is dropped at its next
-  token instead of running to the end on your GPU, and a running shell command
-  is killed; it has its own session, so the terminal's Ctrl-C never reached it.
+- **Ctrl-C stops work at once.** LangGraph waits for its workers while the
+  interrupt passes through it, so Loom sat out the running shell command, the
+  generation, or an approval prompt that no longer took an answer. The signal
+  itself now cancels the turn, kills the command and closes the prompt.
 
 - **`read_file` with no `limit` reads up to 2000 lines or 50 KB**, whichever
   comes first (fewer lines for a small context window), instead of

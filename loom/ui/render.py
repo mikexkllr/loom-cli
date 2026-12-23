@@ -14,7 +14,9 @@ one place instead of being re-invented per slash command. Two groups:
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 from dataclasses import dataclass, field
 
 from rich import box
@@ -254,16 +256,42 @@ def confirm(console: Console, question: str, *, default: bool = True, on_eof: bo
         return on_eof
 
 
-def ask(console: Console, prompt: str, *, options=None, default: str | None = None) -> str:
-    """A single-line prompt in Loom's caret style."""
+class _StoppableInput:
+    """Reads a line from the terminal, giving up once ``stopped()`` is true.
+
+    An approval is asked on a worker thread, where Ctrl-C never lands and a
+    blocking read cannot be woken, so the turn waited for an answer to a
+    question the user had just walked away from.
+    """
+
+    def __init__(self, stopped) -> None:
+        self._stopped = stopped
+
+    def readline(self) -> str:
+        import select
+
+        while not self._stopped():
+            if select.select([sys.stdin], [], [], 0.1)[0]:
+                line = sys.stdin.readline()
+                if not line:
+                    raise EOFError  # never the default answer: that one is "yes"
+                return line.rstrip("\n")
+        raise KeyboardInterrupt
+
+
+def ask(console: Console, prompt: str, *, options=None, default: str | None = None, stopped=None) -> str:
+    """A single-line prompt in Loom's caret style. ``stopped`` is polled while
+    it waits; once true the prompt ends as if Ctrl-C had been pressed in it."""
     from rich.prompt import Prompt
 
+    pollable = stopped is not None and os.name == "posix" and sys.stdin is not None and sys.stdin.isatty()
     return Prompt.ask(
         Text(f"  {ink(console).prompt}", style="loom.warp") + Text(f" {prompt}", style="loom.text"),
         choices=list(options) if options else None,
         default=default,
         console=console,
         show_choices=bool(options),
+        stream=_StoppableInput(stopped) if pollable else None,
     )
 
 
