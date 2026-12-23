@@ -663,10 +663,10 @@ harnesses on the same models and writes `evals/results/<bench>/REPORT.md`. See
 [evals/README.md](evals/README.md).
 
 Fully local on Muse Glimmer 1.5 30B, Loom and Claude Code on the same Mac and
-model at the same time, two rounds of 16 tasks: Loom solved 27 of 32, Claude
-Code 26 of 32. That is a tie, and Claude Code was faster. Four of Loom's
-solutions came from runs that hit the time limit, none of Claude Code's.
-Setup, every task and the caveats:
+model at the same time, three rounds of 16 tasks: Loom solved 41 of 48, Claude
+Code 40 of 48. That is a tie. Claude Code was faster, by 18% on the tasks both
+solved in the last round. Six of Loom's solutions came from runs that hit the
+time limit, none of Claude Code's. Setup, every task and the caveats:
 [BENCHMARK.md](evals/results/tb21-muse-glimmer-1.5-30b/BENCHMARK.md).
 
 Fully local: every harness on one Qwen4-35B-A3B served by Splash on a Mac,
