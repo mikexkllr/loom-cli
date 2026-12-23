@@ -98,7 +98,7 @@ class _SilentWeave:
         self._stack: list = []
 
     def aside(self, message: Any, *, style: str = "") -> None:
-        bad = "bad" in style
+        bad = "bad" in f"{style} {getattr(message, 'style', '')}"
         self._emit({"type": "notice", "text": getattr(message, "plain", str(message)), "level": "bad" if bad else "warn"})
 
     def __getattr__(self, name: str) -> Callable[..., None]:
@@ -146,6 +146,10 @@ class DesktopSession(Session):
         self._apply_model()
         self.images: list[dict] = []
         self.stop_requested = threading.Event()
+        self.stops = 0  # how often Stop was pressed; a queued message notes it
+        self.closing = False
+        self._stop_lock = threading.Lock()
+        self._diffs: dict[str, list[str]] = {}  # call id -> diff, taken before the write
         self._waiting: dict[str, queue.Queue] = {}
         if options.thread_id:
             self.thread_id = options.thread_id
@@ -201,14 +205,23 @@ class DesktopSession(Session):
     # ----- stopping
     def stop_turn(self) -> None:
         """From any thread: end the running turn as Ctrl-C would."""
-        self.stop_requested.set()
+        with self._stop_lock:
+            self.stops += 1
+            self.stop_requested.set()
+        # Before the open questions are answered: a "no" sends the agent straight
+        # back to its model.
+        if self._cancel is not None:
+            self._cancel.cancel()
         for waiter in list(self._waiting.values()):
             waiter.put(("no", ""))
 
-    def _interruptible(self, stream: Any):
+    def _interruptible(self, stream: Any, first_look: Callable[[Any], None] | None = None):
         """``stream``, drained on a helper thread. A blocked ``next()`` cannot
         be interrupted portably, and a model that is thinking blocks it for a
-        minute; polling a queue notices the stop button at once."""
+        minute; polling a queue notices the stop button at once.
+        ``first_look`` sees each item before the stream moves on."""
+        if self.stop_requested.is_set():
+            raise KeyboardInterrupt
         items: queue.Queue = queue.Queue(maxsize=256)
         done = object()
         abandoned = threading.Event()
@@ -223,6 +236,8 @@ class DesktopSession(Session):
         def drain() -> None:
             try:
                 for item in stream:
+                    if first_look is not None:
+                        first_look(item)
                     put(item)
                     if abandoned.is_set():
                         return
@@ -242,18 +257,37 @@ class DesktopSession(Session):
                 if item is done:
                     return
                 if isinstance(item, BaseException):
+                    if self.stop_requested.is_set():
+                        raise KeyboardInterrupt  # it broke because it was stopped
                     raise item
                 yield item
         finally:
             abandoned.set()
 
+    def _invoke(self, agent: Any, inputs: Any, run_config: dict) -> Any:
+        once = (super(DesktopSession, self)._invoke(agent, inputs, run_config) for _ in (0,))
+        return next(iter(list(self._interruptible(once))))
+
     # ----- the transcript
+    def _note_diffs(self, item: Any) -> None:
+        """Without an approval in between, the file may be written by the time
+        the page is told about the call."""
+        _ns, mode, payload = item
+        if mode != "updates":
+            return
+        for update in (payload or {}).values():
+            messages = update.get("messages") if isinstance(update, dict) else None
+            for msg in messages if isinstance(messages, list) else []:
+                for call in getattr(msg, "tool_calls", None) or []:
+                    if call["name"] in ("write_file", "edit_file") and call.get("id"):
+                        self._diffs[call["id"]] = self._diff(call["name"], call.get("args") or {})
+
     def _stream(self, agent, inputs, run_config) -> str | None:
         stream = agent.stream(inputs, config=run_config, stream_mode=["updates", "messages"], subgraphs=True)
         tasks = _Tasks()
         streamed: dict[str, str] = {}  # message id -> text already sent
         final: str | None = None
-        for ns, mode, payload in self._interruptible(stream):
+        for ns, mode, payload in self._interruptible(stream, self._note_diffs):
             agent_id, role = tasks.owner(ns)
             if mode == "messages":
                 self._emit_chunk(payload[0], payload[1] or {}, agent_id, role, streamed)
@@ -299,7 +333,8 @@ class DesktopSession(Session):
             "brief": self._call_args_brief(call),
         }
         if name in ("write_file", "edit_file"):
-            event["diff"] = self._diff(name, args)
+            noted = self._diffs.pop(event["id"], None)
+            event["diff"] = self._diff(name, args) if noted is None else noted
         elif name == "write_todos":
             event["todos"] = args.get("todos") or []
         elif name in ("task", "consult"):
@@ -348,10 +383,12 @@ class DesktopSession(Session):
         key = self._allow_key(tool_name, reason)
         if key in self.session_allowed:
             return True
-        if self.stop_requested.is_set():
-            return False
         ask_id = uuid.uuid4().hex[:12]
+        # Registered before looking: a stop in between must find the waiter.
         waiter = self._waiting[ask_id] = queue.Queue()
+        if self.stop_requested.is_set():
+            self._waiting.pop(ask_id, None)
+            return False
         args = {k: str(v)[:4000] for k, v in (tool_input or {}).items() if k not in ("old_string", "new_string", "content")}
         if "path" in args:
             args.pop("file_path", None)
@@ -376,8 +413,13 @@ class DesktopSession(Session):
             waiter.put((choice if choice in ("yes", "always") else "no", feedback))
 
     # ----- one turn, start to receipt
-    def turn(self, text: str, images: list[dict] | None = None) -> None:
-        self.stop_requested.clear()
+    def turn(self, text: str, images: list[dict] | None = None, stops: int | None = None) -> None:
+        """``stops`` is ``self.stops`` as the message came in: a Stop pressed
+        while it waited its turn was meant for it."""
+        with self._stop_lock:
+            if stops is None or stops == self.stops:
+                self.stop_requested.clear()
+        self._diffs.clear()
         self.images = list(images or [])
         origin = self.model_origin("orchestrator") or ("", False)
         self.emit({"type": "turn_start", "model": origin[0], "local": origin[1]})
@@ -438,7 +480,8 @@ def serve(session: DesktopSession, commands: "queue.Queue[dict | None]") -> None
         op = cmd.get("op")
         try:
             if op == "send":
-                session.turn(str(cmd.get("text") or ""), cmd.get("images"))
+                if not session.closing:
+                    session.turn(str(cmd.get("text") or ""), cmd.get("images"), cmd.get("_stops"))
             elif op == "options":
                 _set_options(session, cmd)
             elif op == "undo":
@@ -486,6 +529,8 @@ def read_commands(source: Any, session: DesktopSession, commands: "queue.Queue[d
             cmd = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(cmd, dict):
+            continue
         op = cmd.get("op")
         if op == "interrupt":
             session.stop_turn()
@@ -494,8 +539,9 @@ def read_commands(source: Any, session: DesktopSession, commands: "queue.Queue[d
         elif op == "quit":
             break
         else:
-            commands.put(cmd)
+            commands.put({**cmd, "_stops": session.stops} if op == "send" else cmd)
     # The host is gone or wants us gone: nothing may outlive it.
+    session.closing = True
     session.stop_turn()
     commands.put(None)
 
@@ -503,7 +549,7 @@ def read_commands(source: Any, session: DesktopSession, commands: "queue.Queue[d
 def main(root: str, options_json: str) -> int:
     # stdout is the protocol. Anything else that prints — a library, an MCP
     # server's child, a hook — must not land in the middle of it.
-    wire = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+    wire = os.fdopen(os.dup(1), "w", encoding="utf-8", errors="replace", buffering=1)
     os.dup2(2, 1)
     sys.stdout = sys.stderr
     lock = threading.Lock()

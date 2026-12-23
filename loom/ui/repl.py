@@ -653,15 +653,7 @@ class Session:
                 )
                 failed = True
         except KeyboardInterrupt:
-            self._interrupted = True
-            cancel.cancel()
-            kill_running()
-            self.weave.aside(
-                Text(
-                    "interrupted — partial work may have landed; /undo rolls back this turn's writes",
-                    style="loom.warn",
-                )
-            )
+            self._stopped(cancel)
         except Exception as exc:
             refused = _refused_by_provider(exc)
             if refused:
@@ -693,7 +685,11 @@ class Session:
                 # was asked the same thing twice and, as often as not, did it
                 # twice. `None` resumes from the checkpoint instead: only the
                 # failed step runs again.
-                result = bundle.agent.invoke(None if resuming else inputs, config=run_config)
+                with _stop_on_interrupt(cancel):
+                    result = self._invoke(bundle.agent, None if resuming else inputs, run_config)
+            except KeyboardInterrupt:
+                self._stopped(cancel)
+                return None
             except Exception as exc2:
                 self.weave.aside(Text(f"model call failed: {exc2}", style="loom.bad.b"))
                 telemetry.report("turn.invoke", exc2)
@@ -717,6 +713,21 @@ class Session:
         if final_text is not None:
             self.last_answer = final_text
         return final_text
+
+    def _stopped(self, cancel: TurnCancel) -> None:
+        self._interrupted = True
+        cancel.cancel()
+        kill_running()
+        self.weave.aside(
+            Text(
+                "interrupted — partial work may have landed; /undo rolls back this turn's writes",
+                style="loom.warn",
+            )
+        )
+
+    def _invoke(self, agent: Any, inputs: Any, run_config: dict) -> Any:
+        """Finish a turn whose stream broke."""
+        return agent.invoke(inputs, config=run_config)
 
     def _run_stop_hooks(self, status: str) -> None:
         """Fire the ``stop`` hooks once the turn is over, whatever its outcome.

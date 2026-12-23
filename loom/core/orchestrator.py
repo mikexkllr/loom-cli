@@ -792,6 +792,14 @@ def build_orchestrator(
     if local_only:
         # Fall back to the general-purpose local model so nothing hits the cloud.
         orch_model_string = config.subagents.get("general-purpose", config.orchestrator)
+        if not config.is_local(orch_model_string):
+            # The promise is that nothing leaves the machine. With this role on
+            # a cloud model the session would run there, and be billed.
+            raise RuntimeError(
+                f"local-only mode runs on the general-purpose model, and that is {orch_model_string}, "
+                "a cloud model. Set a local one: `loom config set subagents.general-purpose ollama/<model>` "
+                "(or splash/<model>)"
+            )
     else:
         orch_model_string = config.orchestrator
     orch_model = build_model(orch_model_string, config)

@@ -48,6 +48,21 @@ def _read_json(path: Path, default: Any) -> Any:
     return data if isinstance(data, type(default)) else default
 
 
+def _set_aside_if_broken(path: Path) -> None:
+    """The next save would overwrite an unreadable list; keep it to repair."""
+    try:
+        if isinstance(json.loads(path.read_text(encoding="utf-8")), list):
+            return
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError):
+        pass
+    try:
+        os.replace(path, path.with_suffix(".broken.json"))
+    except OSError:
+        pass
+
+
 class Transcript:
     """The events of one chat, with streamed deltas joined into blocks.
 
@@ -59,12 +74,17 @@ class Transcript:
         self.path = path
         self.events: list[dict] = []
         self._open: dict[str, dict] = {}
+        self._cut_off = False  # the last line was never finished
         if path.exists():
-            for line in path.read_text(encoding="utf-8").splitlines():
+            text = path.read_bytes().decode("utf-8", errors="replace")
+            self._cut_off = bool(text) and not text.endswith("\n")
+            for line in text.split("\n"):  # splitlines() also splits at U+2028
                 try:
-                    self.events.append(json.loads(line))
+                    event = json.loads(line)
                 except ValueError:
                     continue  # a line cut off by a crash
+                if isinstance(event, dict):
+                    self.events.append(event)
 
     def add(self, event: dict) -> None:
         agent = event.get("agent", "")
@@ -97,8 +117,9 @@ class Transcript:
 
     def _append(self, event: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+        with self.path.open("a", encoding="utf-8", errors="replace", newline="\n") as fh:
+            fh.write(("\n" if self._cut_off else "") + json.dumps(event, ensure_ascii=False) + "\n")
+        self._cut_off = False
 
 
 class Store:
@@ -106,6 +127,7 @@ class Store:
         self._lock = threading.RLock()
         self._dir = home()
         self._index = self._dir / "chats.json"
+        _set_aside_if_broken(self._index)
         self.chats: dict[str, dict] = {
             row["id"]: row for row in _read_json(self._index, []) if isinstance(row, dict) and row.get("id")
         }
@@ -279,7 +301,9 @@ def thread_events(project: str, thread_id: str, title: str = "") -> list[dict]:
 
 def _typed(text: str, title: str) -> str:
     """What the user typed in a first message that also carries the project
-    memory and repo map. The session's title is its beginning."""
+    memory and repo map. The session's title is its beginning. A resumed
+    session is told the project root again, in front of any later message."""
+    text = re.sub(r"\A\[Project root\]\n[^\n]*\n\n", "", text)
     if not text.startswith(("[Project root]", "[Project memory", "[Repo map]", "[Summary of")):
         return text
     # The title had its whitespace squeezed (sessions.record).
