@@ -131,9 +131,21 @@ def _is_test_noise(name: str) -> bool:
     return ".tests." in f".{name}." or "/tests/" in name.replace("\\", "/")
 
 
+# botocore describes some 400 AWS services in 2,000 files. Loom talks to Bedrock;
+# the others here are how a profile gets its credentials.
+AWS_SERVICES = {"bedrock", "bedrock-runtime", "sts", "sso", "sso-oidc", "signin"}
+
+
+def _is_unused_aws(dest: str) -> bool:
+    parts = dest.replace("\\", "/").split("/")
+    return parts[:2] == ["botocore", "data"] and len(parts) > 3 and parts[2] not in AWS_SERVICES
+
+
 for pkg in COLLECT_PACKAGES:
     try:
-        pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
+        # Without the .py files: the modules are in the archive already, compiled,
+        # and the one-file binary unpacks every data file on every start.
+        pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg, include_py_files=False)
     except Exception:
         if pkg in REQUIRED_PACKAGES:
             raise SystemExit(
@@ -170,6 +182,8 @@ a = Analysis(
     excludes=["tkinter"],
     noarchive=False,
 )
+# After the analysis, because PyInstaller's own botocore hook adds them as well.
+a.datas = [d for d in a.datas if not _is_unused_aws(d[0])]
 pyz = PYZ(a.pure)
 
 if DESKTOP:
