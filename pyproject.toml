@@ -41,7 +41,11 @@ dependencies = [
     # default privacy mode is "none", nothing is sent anywhere without
     # consent), but hard deps so a mode the user picks in setup actually
     # works, and so the frozen binary can carry them.
-    "sentry-sdk>=2.0.0",            # "bug reports" mode: scrubbed crash reports
+    # <3: that release dropped the options that keep local variables and source
+    # lines out of a report (send_default_pii, include_local_variables,
+    # include_source_context) for one `data_collection` setting that collects
+    # more by default. Moving is a privacy review, not a version bump.
+    "sentry-sdk>=2.0.0,<3",         # "bug reports" mode: scrubbed crash reports
     "langfuse>=3.0.0,<4",           # "full tracing" mode: LLM traces for training
     # CLI + UX
     "typer>=0.12.0",
@@ -110,3 +114,7 @@ testpaths = ["tests"]
 line-length = 100
 # Lint against the oldest supported version; the code also runs on 3.12–3.14.
 target-version = "py311"
+
+[tool.ruff.lint]
+# Spelled out, so a new ruff's wider defaults don't fail CI on their own.
+select = ["E4", "E7", "E9", "F"]
