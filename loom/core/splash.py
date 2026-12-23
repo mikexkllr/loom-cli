@@ -235,10 +235,42 @@ def _chat_class():
             params["ls_provider"] = "splash"
             return params
 
+        # Splash streams a thinking model's reasoning as ``reasoning_content``
+        # and reads it back on assistant messages. ChatOpenAI drops the field in
+        # both directions, so a local model that thought for a minute looked
+        # hung, and between two tool calls it lost the plan it had just made.
+        def _convert_chunk_to_generation_chunk(self, chunk, default_chunk_class, base_generation_info):
+            out = super()._convert_chunk_to_generation_chunk(chunk, default_chunk_class, base_generation_info)
+            choices = chunk.get("choices") or []
+            reasoning = ((choices[0].get("delta") or {}).get("reasoning_content")) if choices else None
+            if out is not None and reasoning:
+                out.message.additional_kwargs["reasoning_content"] = reasoning
+            return out
+
+        def _create_chat_result(self, response, generation_info=None):
+            result = super()._create_chat_result(response, generation_info)
+            data = response if isinstance(response, dict) else response.model_dump()
+            for gen, choice in zip(result.generations, data.get("choices") or [], strict=False):
+                reasoning = (choice.get("message") or {}).get("reasoning_content")
+                if reasoning:
+                    gen.message.additional_kwargs["reasoning_content"] = reasoning
+            return result
+
+        def _get_request_payload(self, input_, *, stop=None, **kwargs):
+            payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+            sent = payload.get("messages")
+            messages = self._convert_input(input_).to_messages()
+            if sent and len(sent) == len(messages):
+                for wire, message in zip(sent, messages, strict=True):
+                    reasoning = message.additional_kwargs.get("reasoning_content")
+                    if reasoning and wire.get("role") == "assistant":
+                        wire["reasoning_content"] = reasoning
+            return payload
+
     return ChatSplash
 
 
-def chat_model(model_id: str, endpoint: str) -> "BaseChatModel":
+def chat_model(model_id: str, endpoint: str, effort: str = "") -> "BaseChatModel":
     """A chat model on the Splash server at ``endpoint``.
 
     No temperature: Splash applies each model family's published sampling
@@ -251,4 +283,5 @@ def chat_model(model_id: str, endpoint: str) -> "BaseChatModel":
         base_url=f"{endpoint.rstrip('/')}/v1",
         api_key=api_key(),
         stream_usage=True,
+        **({"reasoning_effort": effort} if effort else {}),
     )

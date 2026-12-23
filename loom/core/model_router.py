@@ -178,6 +178,16 @@ def _gateway_headers(provider: str) -> dict[str, str] | None:
     return {"x-opencode-session": _OPENCODE_SESSION, "User-Agent": f"loom/{__version__}"}
 
 
+# Providers whose request takes a reasoning effort Loom knows how to spell.
+# Everywhere else `effort` is left out, so the provider's own default applies.
+EFFORT_PROVIDERS = frozenset({"splash", "ollama", "openai"})
+
+
+def takes_effort(model: str) -> bool:
+    """Whether `effort` changes anything for ``model``."""
+    return resolve(model).provider in EFFORT_PROVIDERS
+
+
 def _build_openai_compatible(provider: str, name: str) -> "BaseChatModel":
     from langchain_openai import ChatOpenAI
 
@@ -204,13 +214,13 @@ def _build_openai_compatible(provider: str, name: str) -> "BaseChatModel":
 
 
 @functools.lru_cache(maxsize=64)
-def _build_cached(provider: str, name: str, endpoint: str, num_ctx: int) -> "BaseChatModel":
+def _build_cached(provider: str, name: str, endpoint: str, num_ctx: int, effort: str = "") -> "BaseChatModel":
     """``endpoint`` is the local backend's (Ollama's or Splash's); cloud
     providers ignore it."""
     if provider == "splash":
         from loom.core import splash
 
-        return splash.chat_model(name, endpoint)
+        return splash.chat_model(name, endpoint, effort)
 
     if provider == "ollama":
         from langchain_ollama import ChatOllama
@@ -221,6 +231,9 @@ def _build_cached(provider: str, name: str, endpoint: str, num_ctx: int) -> "Bas
             num_ctx=num_ctx,
             # Deterministic-ish defaults; subagents can override per-call.
             temperature=0.0,
+            # Ollama only has "don't think" for every thinking model; levels
+            # are model-specific and refused elsewhere, so only "none" maps.
+            **({"reasoning": False} if effort == "none" else {}),
         )
 
     if provider in _OPENAI_COMPATIBLE:
@@ -255,7 +268,8 @@ def _build_cached(provider: str, name: str, endpoint: str, num_ctx: int) -> "Bas
 
     from langchain.chat_models import init_chat_model
 
-    return init_chat_model(name, model_provider=provider)
+    extra = {"reasoning_effort": effort} if effort and provider == "openai" else {}
+    return init_chat_model(name, model_provider=provider, **extra)
 
 
 def clear_model_cache() -> None:
@@ -278,7 +292,8 @@ def build_model(model: str, config: LoomConfig) -> "BaseChatModel":
     # Mac's memory and reports it (see loom.core.local_pool).
     num_ctx = config.context_window_for(rm.raw) if rm.is_ollama else 0
     endpoint = config.splash_endpoint if rm.provider == "splash" else config.ollama_endpoint
-    return _build_cached(rm.provider, rm.name, endpoint, num_ctx)
+    effort = config.effort if rm.provider in EFFORT_PROVIDERS else ""
+    return _build_cached(rm.provider, rm.name, endpoint, num_ctx, effort)
 
 
 # ----------------------------------------------------------------------------

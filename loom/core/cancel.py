@@ -9,16 +9,29 @@ interrupt, and it could just as well have kept editing files.
 Every model and tool call starts through the callbacks of the run that spawned
 it, subagents included, so one handler per turn can refuse them all: once the
 turn is cancelled, the next model or tool call that starts under it raises
-:class:`TurnCancelled` instead. The call already in flight finishes; nothing
-after it begins.
+:class:`TurnCancelled` instead. A streaming model call already in flight stops
+at its next token, which closes the connection: a local server then stops
+generating instead of keeping the GPU busy for an answer nobody will read. A
+shell command in flight is killed by :func:`loom.tools.shell.kill_running`.
 """
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
+
+
+def silence_refusals(handler: type[BaseCallbackHandler]) -> None:
+    """LangChain logs every raising callback as "Error in <handler>…". For a
+    handler whose job is to raise, that is a warning on the user's screen each
+    time it works."""
+    prefix = f"Error in {handler.__name__}."
+    logging.getLogger("langchain_core.callbacks.manager").addFilter(
+        lambda record: not record.getMessage().startswith(prefix)
+    )
 
 
 class TurnCancelled(Exception):
@@ -53,5 +66,11 @@ class TurnCancel(BaseCallbackHandler):
     def on_llm_start(self, serialized: Any, prompts: Any, **kwargs: Any) -> None:
         self._refuse()
 
+    def on_llm_new_token(self, token: str, **kwargs: Any) -> None:
+        self._refuse()
+
     def on_tool_start(self, serialized: Any, input_str: str, **kwargs: Any) -> None:
         self._refuse()
+
+
+silence_refusals(TurnCancel)

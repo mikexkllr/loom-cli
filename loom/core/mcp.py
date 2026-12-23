@@ -189,15 +189,25 @@ class MCPManager:
 # ----------------------------------------------------------------------------
 
 _manager: MCPManager | None = None
+_manager_lock = threading.Lock()
 
 
 def get_mcp_tools(settings: Settings) -> list[Any]:
     """Start (once) and return sync-wrapped tools for all configured servers."""
     global _manager
-    if _manager is None:
-        _manager = MCPManager(settings.mcp_servers)
-        _manager.start()
-    return _manager.tools
+    with _manager_lock:
+        if _manager is None:
+            manager = MCPManager(settings.mcp_servers)
+            manager.start()
+            _manager = manager
+        return _manager.tools
+
+
+def start_in_background(settings: Settings) -> None:
+    """Begin connecting now, so the servers come up while Python is still
+    importing the agent stack; :func:`get_mcp_tools` waits for the same start."""
+    if _manager is None and any(s.enabled for s in settings.mcp_servers.values()):
+        threading.Thread(target=get_mcp_tools, args=(settings,), name="loom-mcp-start", daemon=True).start()
 
 
 def mcp_errors() -> dict[str, str]:

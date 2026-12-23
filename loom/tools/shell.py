@@ -24,6 +24,7 @@ import os
 import signal
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from deepagents.backends import FilesystemBackend, LocalShellBackend
@@ -40,6 +41,21 @@ from deepagents.backends.protocol import (
 from loom.tools.sandbox import OutsideProjectError, external_approved, project_key
 
 _POSIX = os.name == "posix"
+
+# Commands `execute` is waiting on right now. They run in their own session, so
+# a terminal's Ctrl-C never reaches them: without this, interrupting a turn left
+# `pytest` or a `sleep 600` running to its timeout.
+_running: set[subprocess.Popen] = set()
+_running_lock = threading.Lock()
+
+
+def kill_running() -> int:
+    """Kill every command `execute` is waiting on; returns how many there were."""
+    with _running_lock:
+        procs = list(_running)
+    for proc in procs:
+        _kill_group(proc)
+    return len(procs)
 
 
 class LoomShellBackend(LocalShellBackend):
@@ -168,6 +184,8 @@ class LoomShellBackend(LocalShellBackend):
                     exit_code=1,
                     truncated=False,
                 )
+            with _running_lock:
+                _running.add(proc)
             try:
                 returncode = proc.wait(timeout=effective_timeout)
             except subprocess.TimeoutExpired:
@@ -189,6 +207,9 @@ class LoomShellBackend(LocalShellBackend):
                     exit_code=124,
                     truncated=False,
                 )
+            finally:
+                with _running_lock:
+                    _running.discard(proc)
             stdout = _read(out, self._max_output_bytes + 1)
             stderr = _read(err, self._max_output_bytes + 1)
 

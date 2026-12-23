@@ -34,6 +34,7 @@ from loom.core.text import message_text
 from loom.core.usage import UsageTracker
 from loom.middleware import policy
 from loom.tools import sandbox
+from loom.tools.shell import kill_running
 from loom.ui import banner as banner_mod
 from loom.ui import render, slash
 from loom.ui.render import Thread, Weave, ink
@@ -130,6 +131,8 @@ class Session:
         # Kept here, not written into the settings, so it survives /model and
         # /setup reloading them mid-session.
         self.advisor_threshold = advisor_threshold
+        # `/effort` is for this session: a settings reload must not undo it.
+        self.effort_set = False
         self.vim = False
         # Tools approved with "don't ask again" — cleared when the session ends.
         self.session_allowed: set[str] = set()
@@ -179,6 +182,12 @@ class Session:
         # The latest turn's answer, for `--output-format json` after a loop.
         self.last_answer: str | None = None
         self._memory_sent = False
+        # Background build of the fleet (see prewarm). `_generation` moves on
+        # every rebuild, so a build that finishes late is never installed over
+        # the settings that replaced it.
+        self._warming: threading.Thread | None = None
+        self._generation = 0
+        self._unannounced = False  # a built fleet whose substitutions weren't shown yet
         sandbox.set_root(self.cwd)
 
     # ----- modes (Claude Code-style: default → accept-edits → plan → yolo)
@@ -244,7 +253,10 @@ class Session:
         self._memory_sent = True  # the resumed thread already has its context
 
     def reload_settings(self) -> None:
+        effort = self.settings.models.effort
         self.settings = settings_mod.load_settings(self.cwd)
+        if self.effort_set:
+            self.settings.models.effort = effort
         self.console = make_console(self.settings.ui)
         self.weave = Weave(self.console, flat=not self.settings.ui.weave)
         self.tracker.config = self.settings.models
@@ -254,21 +266,67 @@ class Session:
         if getattr(self.bundle, "persistent", False):
             self._retired_agent = getattr(self.bundle, "agent", None) or self._retired_agent
         self.bundle = None  # lazily rebuilt on next turn
+        self._generation += 1
+
+    def _build_bundle(self):
+        from loom.core.orchestrator import build_orchestrator
+
+        return build_orchestrator(
+            self.settings,
+            plan=self.plan,
+            local_only=self.local_only,
+            airgap=self.airgap,
+            advisor_threshold=self.advisor_threshold,
+            cwd=str(self.cwd),
+            checkpointer=self.checkpointer,
+            headless=self.headless,
+        )
+
+    def prewarm(self) -> None:
+        """Build the fleet, and let a local orchestrator read its fixed prompt,
+        in the background while the user types (see loom.core.prewarm)."""
+        import threading
+
+        if self.bundle is not None or (self._warming is not None and self._warming.is_alive()):
+            return
+        self._warming = threading.Thread(target=self._prewarm, name="loom-prewarm", daemon=True)
+        self._warming.start()
+
+    def _prewarm(self) -> None:
+        generation = self._generation
+        try:
+            bundle = self._build_bundle()
+        except Exception:
+            return  # the first turn builds again, and reports it where it is seen
+        if generation != self._generation or self.bundle is not None:
+            return
+        self.bundle, self._unannounced = bundle, True
+        config = getattr(bundle, "active_config", None) or self.settings.models
+        if not bundle.persistent or self._memory_sent or not config.is_local(bundle.model_string):
+            return
+        from loom.core.prewarm import read_ahead
+
+        read_ahead(bundle.agent, "\n\n".join([*self._context_parts(), "\u2026"]), self.checkpointer)
+
+    def _await_prewarm(self) -> None:
+        """Let a running prewarm finish: it is the same work this turn needs,
+        and a second copy of it would only compete for the same model."""
+        import threading
+
+        warming = self._warming
+        if warming is None or warming is threading.current_thread():
+            return
+        while warming.is_alive():
+            warming.join(0.2)  # short waits, so Ctrl-C lands
+        self._warming = None
 
     def ensure_bundle(self):
+        self._await_prewarm()
         if self.bundle is None:
-            from loom.core.orchestrator import build_orchestrator
-
-            self.bundle = build_orchestrator(
-                self.settings,
-                plan=self.plan,
-                local_only=self.local_only,
-                airgap=self.airgap,
-                advisor_threshold=self.advisor_threshold,
-                cwd=str(self.cwd),
-                checkpointer=self.checkpointer,
-                headless=self.headless,
-            )
+            self.bundle = self._build_bundle()
+            self._unannounced = True
+        if self._unannounced:
+            self._unannounced = False
             # Price and classify against what the fleet is really running on:
             # a role rerouted to the cloud fallback is billed as that model,
             # not as the local one the settings still name for it.
@@ -325,24 +383,31 @@ class Session:
                 return p
         return None
 
+    def _context_parts(self) -> list[str]:
+        """What a conversation's first message opens with, before the user's
+        own words: the project memory file and the repo map."""
+        parts: list[str] = []
+        mem = self.memory_path()
+        if mem is not None:
+            try:
+                parts.append(f"[Project memory — {mem.name}]\n{mem.read_text(encoding='utf-8')}")
+            except OSError:
+                pass
+        # Losing the repo map costs the orchestrator its one cheap view of
+        # the project, which shows up later as worse routing rather than as
+        # an error — exactly the kind of degradation nobody traces back.
+        with telemetry.swallowing("repl.repo_map"):
+            tree = repomap.repo_map(self.cwd)
+            if tree:
+                parts.append(f"[Repo map]\n{tree}")
+        return parts
+
     def _prepare_text(self, text: str) -> str:
         """Prepend one-time context (project memory, repo map, any /compact
         summary) and expand @file mentions."""
         parts: list[str] = []
         if not self._memory_sent:
-            mem = self.memory_path()
-            if mem is not None:
-                try:
-                    parts.append(f"[Project memory — {mem.name}]\n{mem.read_text(encoding='utf-8')}")
-                except OSError:
-                    pass
-            # Losing the repo map costs the orchestrator its one cheap view of
-            # the project, which shows up later as worse routing rather than as
-            # an error — exactly the kind of degradation nobody traces back.
-            with telemetry.swallowing("repl.repo_map"):
-                tree = repomap.repo_map(self.cwd)
-                if tree:
-                    parts.append(f"[Repo map]\n{tree}")
+            parts.extend(self._context_parts())
             self._memory_sent = True
         if self.pending_context:
             parts.append(f"[Summary of the compacted earlier conversation]\n{self.pending_context}")
@@ -543,6 +608,7 @@ class Session:
         except KeyboardInterrupt:
             self._interrupted = True
             cancel.cancel()
+            kill_running()
             self.weave.aside(
                 Text(
                     "interrupted — partial work may have landed; /undo rolls back this turn's writes",
@@ -1734,6 +1800,7 @@ def run(
 
     prompt_session = _make_prompt_session(session)
     session._prompt_session = prompt_session
+    session.prewarm()
 
     while True:
         try:

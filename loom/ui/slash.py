@@ -27,7 +27,7 @@ _REGISTRY: dict[str, tuple[str, Callable[["Session", str], bool]]] = {}
 _GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ("session", ("help", "about", "status", "cost", "clear", "compact", "resume", "export", "exit")),
     ("modes", ("mode", "plan", "yolo", "local", "airgap", "loop", "vim")),
-    ("fleet", ("model", "agents", "ollama", "setup", "skills", "mcp", "playwright", "graphify")),
+    ("fleet", ("model", "effort", "agents", "ollama", "setup", "skills", "mcp", "playwright", "graphify")),
     ("project", ("cwd", "memory", "init", "undo", "permissions", "hooks", "privacy", "settings", "theme", "doctor")),
 ]
 
@@ -486,6 +486,32 @@ def _model(session: "Session", args: str) -> bool:
     if choice.isdigit() and 1 <= int(choice) <= len(candidates):
         choice = candidates[int(choice) - 1][0]
     _set_role_model(session, role, choice)
+    return True
+
+
+@command("effort", "How hard the models think: /effort [none|low|medium|high|default]")
+def _effort(session: "Session", args: str) -> bool:
+    """For this session only, like Claude Code's: how long to think is a
+    property of the task at hand. `/settings models.effort low` keeps it."""
+    from loom.core.config import EFFORTS
+    from loom.core.model_router import takes_effort
+
+    choice = args.strip().lower()
+    models = session.settings.models
+    if choice:
+        try:
+            effort = type(models)(effort=choice).effort
+        except ValueError:
+            render.note(session.console, f"unknown effort {escape(choice)} — {', '.join(EFFORTS)} or default", kind="bad")
+            return True
+        if effort != models.effort:
+            models.effort = effort
+            session.effort_set = True
+            session.rebuild()
+    session.console.print(f"effort: [loom.warp.b]{models.effort or 'model default'}[/loom.warp.b]")
+    model = session._orchestrator_model()
+    if not takes_effort(model):
+        render.note(session.console, f"{escape(model)} doesn't take an effort — its own default applies", kind="tip")
     return True
 
 

@@ -131,8 +131,17 @@ def main(
         "text", "--output-format",
         help="With a task: text, or json — the answer, session id and cost receipt as one JSON object on stdout.",
     ),
+    effort: Optional[str] = typer.Option(
+        None, "--effort", help="How hard the models think: none | low | medium | high (Splash and OpenAI models)."
+    ),
+    version: bool = typer.Option(False, "--version", "-V", help="Print Loom's version and exit."),
 ) -> None:
     """Run a task, or (with no task and no subcommand) open the interactive UI."""
+    if version:
+        from loom import __version__
+
+        typer.echo(f"loom {__version__}")
+        raise typer.Exit()
     if ctx.invoked_subcommand is not None:
         return
 
@@ -176,6 +185,14 @@ def main(
 
     sandbox.set_root(root)
     settings = _load_settings_or_exit(root)
+    if effort is not None:
+        from loom.core.config import EFFORTS
+
+        effort = effort.strip().lower()
+        if effort not in EFFORTS:
+            render.note(console, f"--effort takes {', '.join(EFFORTS)}", kind="bad")
+            raise typer.Exit(2)
+        settings.models.effort = effort
     thread = _thread_to_resume(root, continue_=continue_, resume=resume)
 
     if not prompt:
@@ -431,6 +448,11 @@ def _run_task(
         telemetry.activate(root)
     except Exception:
         pass
+
+    if not plan:  # a plan run never holds MCP tools
+        from loom.core.mcp import start_in_background
+
+        start_in_background(settings)
 
     session = Session(
         settings,

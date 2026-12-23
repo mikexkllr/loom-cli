@@ -35,6 +35,10 @@ USER_CONFIG_PATH = USER_CONFIG_DIR / "config.yaml"
 LOCAL_PREFIXES = ("ollama/", "ollama:", "splash/", "splash:")
 
 
+# Reasoning efforts, weakest first. "none" turns thinking off.
+EFFORTS = ("none", "low", "medium", "high")
+
+
 class LoomConfig(BaseModel):
     """Validated Loom configuration."""
 
@@ -79,7 +83,21 @@ class LoomConfig(BaseModel):
     #               when it runs in the cloud.
     orchestration: str = "auto"
 
+    # How hard models that can be told think before they answer: "" leaves each
+    # model's own default. See loom.core.model_router.EFFORT_PROVIDERS.
+    effort: str = ""
+
     # ----- validation -----
+
+    @field_validator("effort", mode="before")
+    @classmethod
+    def _valid_effort(cls, v: Any) -> str:
+        v = "" if v is None else str(v).strip().lower()
+        if v in ("default", "auto"):
+            v = ""
+        if v and v not in EFFORTS:
+            raise ValueError(f"effort must be one of {', '.join(EFFORTS)} (or default), got {v!r}")
+        return v
 
     @model_validator(mode="before")
     @classmethod
