@@ -280,7 +280,7 @@ def thread_events(project: str, thread_id: str, title: str = "") -> list[dict]:
 def _typed(text: str, title: str) -> str:
     """What the user typed in a first message that also carries the project
     memory and repo map. The session's title is its beginning."""
-    if not text.startswith(("[Project memory", "[Repo map]", "[Summary of")):
+    if not text.startswith(("[Project root]", "[Project memory", "[Repo map]", "[Summary of")):
         return text
     # The title had its whitespace squeezed (sessions.record).
     opening = r"\s+".join(map(re.escape, title.split()[:4]))

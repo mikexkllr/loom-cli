@@ -24,6 +24,7 @@ in their own context windows and return only summaries.
 - [Install](#install)
 - [Setup wizard](#setup-wizard)
 - [Usage](#usage)
+- [Loom AI Desktop](#loom-ai-desktop)
 - [Configuration](#configuration)
 - [Settings (`settings.json`)](#settings-settingsjson)
 - [Privacy and telemetry](TELEMETRY.md) — what Loom sends, and why nothing does by default
@@ -721,6 +722,43 @@ receipts show the spend. `--local-only` and `--airgap` never reach for the
 cloud: they substitute locally, and fail fast with instructions if the daemon
 is down.
 
+### How hard it thinks (`/effort`)
+
+`/effort none|low|medium|high|default`, or `--effort low` for one run, sets how
+long a Splash or OpenAI model reasons before it answers (Ollama models only
+take `none`). `loom settings set models.effort low` keeps it. A local thinking
+model spends most of an easy question thinking: on Muse Glimmer 1.5 30B a small
+function took 6.7 s by default and 1.4 s at `low`.
+
+## Loom AI Desktop
+
+```bash
+loom desktop              # chats and code sessions in a window
+loom desktop --install    # add it to your applications (macOS, Linux)
+loom desktop --browser    # in the default browser instead
+```
+
+From source, `uv sync --extra desktop` adds the native window; without it, and
+from the standalone binary, the same page opens in your browser. On Apple
+silicon the releases also carry `Loom-Desktop-macos-arm64.zip`. It is not
+notarized, so macOS asks you to allow it in System Settings the first time.
+
+- **Chat**: one model, no project. Asked for a page, chart or small tool, it
+  answers with HTML or SVG that opens live beside the chat, sandboxed and with
+  no network access.
+- **Code session**: the CLI's agent in a folder you pick. Approvals with the
+  diff, plan mode, subagents, `@file`, images, undo, and a Changes panel with
+  the uncommitted diff. Several run at once.
+- **Hybrid per chat**: pick a local or cloud model in each chat. Amber ran here
+  for free, blue was billed, and every turn ends in a receipt. "Local only"
+  keeps a chat off every cloud model.
+- **Same sessions as the terminal**: a session begun with `loom` opens in the
+  window, and "Copy terminal command" takes one back.
+
+It uses the same `~/.loom/settings.json`. The page is served on the loopback
+interface only and needs a per-launch token; a saved API key is never sent to
+it. Chats are kept in `~/.loom/desktop`.
+
 ## Configuration
 
 Lives at `~/.loom/config.yaml` (seeded from
@@ -976,6 +1014,7 @@ loom/
 │   ├── glyphs.py           # unicode set + ASCII fallback
 │   ├── banner.py           # wordmark + welcome card
 │   └── prompt.py           # input line + status bar (prompt_toolkit)
+├── desktop/                # the window: engine per chat, loopback host, page
 ├── cli/main.py             # Typer app + Rich streaming + loom doctor
 ├── config/
 │   ├── default_config.yaml   # model routing defaults

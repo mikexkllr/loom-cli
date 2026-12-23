@@ -137,3 +137,40 @@ def test_an_interrupt_kills_the_command_in_flight(tmp_path):
     assert result["r"].exit_code != 0 and not shell._running
     assert shell.kill_running() == 0
     assert subprocess.run(["true"]).returncode == 0
+
+
+def test_the_system_prompt_is_the_same_in_every_project(tmp_path):
+    """The real path opens the conversation instead: in the system prompt it
+    cost every new project a full read of prompt and tools."""
+    from loom.core.orchestrator import direct_system_prompt
+    from loom.tools import sandbox
+
+    before = sandbox.get_root()
+    try:
+        sandbox.set_root(tmp_path)
+        assert str(tmp_path) not in direct_system_prompt(consult=False)
+        s = Session(st.load_settings(tmp_path), cwd=str(tmp_path))
+        s.bundle = SimpleNamespace(direct=True)
+        assert sandbox.get_root().as_posix() in s._prepare_text("hi")
+        assert "[Project root]" not in s._prepare_text("again")
+        s.bundle = SimpleNamespace(direct=False)
+        s.reset()
+        assert "[Project root]" not in s._prepare_text("hi")
+    finally:
+        sandbox.set_root(before)
+
+
+def test_offload_paths_do_not_name_the_project(tmp_path):
+    from langchain_core.messages import SystemMessage
+
+    from loom.middleware.stable_prefix import StablePrefix
+
+    class Request(SimpleNamespace):
+        def override(self, **changes):
+            return Request(**{**vars(self), **changes})
+
+    seen = []
+    line = f"- `/large_tool_results/` -> `{tmp_path}/.loom/artifacts/`"
+    for content in (line, [{"type": "text", "text": line}]):
+        StablePrefix(tmp_path / ".loom").wrap_model_call(Request(system_message=SystemMessage(content)), seen.append)
+    assert [r.system_message.text for r in seen] == ["- `/large_tool_results/` -> `.loom/artifacts/`"] * 2

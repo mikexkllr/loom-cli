@@ -105,6 +105,7 @@ details > summary::-webkit-details-marker { display: none; }
 .tool > summary:hover { color: var(--bright); }
 .tool b { font-weight: 600; color: var(--bright); white-space: nowrap; }
 .tool .brief { font: 12.5px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tool summary > .local, .tool summary > .cloud { font-size: 12.5px; flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool .state { margin-left: auto; padding-left: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .tool.bad .state { color: var(--bad); } .tool.busy .state { color: var(--warp); }
 .tool .out { margin: 4px 0 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: 8px; max-height: 340px; overflow: auto; }
@@ -139,6 +140,7 @@ details > summary::-webkit-details-marker { display: none; }
 #input { display: block; width: 100%; resize: none; border: 0; outline: 0; background: none; padding: 7px 8px; max-height: 40vh; line-height: 1.5; color: var(--bright); }
 .bar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 .pick { font-size: 13px; color: var(--muted); padding: 4px 9px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick.local { color: var(--local); } .pick.cloud { color: var(--cloud); }
 .pick[aria-pressed="true"] { color: var(--local); background: color-mix(in srgb, var(--local) 14%, transparent); }
 #send { background: var(--warp); color: var(--on-warp); font-weight: 600; } #stop { border: 1px solid var(--line); }
 #hint { margin: 5px 8px 0; min-height: 18px; font-size: 12px; color: var(--muted); }

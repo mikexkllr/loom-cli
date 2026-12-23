@@ -72,6 +72,18 @@ jobs:
           $hash = (Get-FileHash "out/${{ matrix.asset }}" -Algorithm SHA256).Hash.ToLower()
           "$hash  ${{ matrix.asset }}" | Out-File -Encoding ascii -NoNewline "out/${{ matrix.asset }}.sha256"
 
+      # Built after the binary is staged: the two share dist/.
+      - name: Loom AI Desktop (macOS, Apple silicon)
+        if: matrix.asset == 'loom-macos-arm64'
+        env:
+          LOOM_CLIENT_TOKEN: ${{ secrets.LOOM_CLIENT_TOKEN }}
+          LOOM_DESKTOP: "1"
+        run: |
+          uv sync --locked --group build --extra desktop
+          uv run pyinstaller packaging/loom.spec --noconfirm --clean
+          ditto -c -k --keepParent dist/Loom.app out/Loom-Desktop-macos-arm64.zip
+          cd out && shasum -a 256 Loom-Desktop-macos-arm64.zip > Loom-Desktop-macos-arm64.zip.sha256
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}

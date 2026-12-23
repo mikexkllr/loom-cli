@@ -6,6 +6,11 @@ Build locally:
     uv run pyinstaller packaging/loom.spec --noconfirm --clean
     ./dist/loom --help
 
+With LOOM_DESKTOP=1 (macOS) the same bundle becomes dist/Loom.app, the desktop
+app in a window of its own:
+    uv sync --group build --extra desktop
+    LOOM_DESKTOP=1 uv run pyinstaller packaging/loom.spec --noconfirm --clean
+
 CI builds this per-OS/arch in .github/workflows/release.yml.
 
 The langchain/langgraph/deepagents ecosystem leans on dynamic imports and
@@ -104,7 +109,15 @@ _built.write_text(
     encoding="utf-8",
 )
 
+DESKTOP = _os.environ.get("LOOM_DESKTOP") == "1"
+if DESKTOP:
+    COLLECT_PACKAGES.append("webview")
+    REQUIRED_PACKAGES.append("webview")
+
 datas = [
+    # `loom desktop` works from the plain binary too, in the browser.
+    (str(REPO_ROOT / "loom" / "desktop" / "web"), "loom/desktop/web"),
+    (str(REPO_ROOT / "loom" / "desktop" / "icon.icns"), "loom/desktop"),
     (str(REPO_ROOT / "loom" / "config"), "loom/config"),
     (str(REPO_ROOT / "loom" / "skills"), "loom/skills"),
 ]
@@ -143,9 +156,10 @@ for dist in METADATA_ONLY:
 # it explicitly — a binary without it silently degrades, which is exactly the
 # kind of miss this spec exists to prevent.
 hiddenimports.append("loom._built")
+hiddenimports += ["loom.desktop.app", "loom.desktop.chat", "loom.desktop.engine", "loom.desktop.server"]
 
 a = Analysis(
-    [str(REPO_ROOT / "packaging" / "entry_point.py")],
+    [str(REPO_ROOT / "packaging" / ("desktop_entry.py" if DESKTOP else "entry_point.py"))],
     pathex=[str(REPO_ROOT)],
     binaries=binaries,
     datas=datas,
@@ -158,16 +172,30 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
-    name="loom",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    console=True,
-)
+if DESKTOP:
+    from loom import __version__
+
+    # A folder, not one file: nothing to unpack, so each chat's engine starts at once.
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Loom", console=False, upx=False)
+    app = BUNDLE(
+        COLLECT(exe, a.binaries, a.datas, upx=False, name="Loom"),
+        name="Loom.app",
+        icon=str(REPO_ROOT / "loom" / "desktop" / "icon.icns"),
+        bundle_identifier="ai.loom.desktop",
+        version=__version__,
+        info_plist={"NSHighResolutionCapable": True, "LSMinimumSystemVersion": "11.0"},
+    )
+else:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.datas,
+        [],
+        name="loom",
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        console=True,
+    )

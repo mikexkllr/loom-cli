@@ -4,6 +4,24 @@
 
 ### Added
 
+- **Loom AI Desktop** (`loom desktop`): chats and code sessions in a window.
+  Each conversation is its own process running the CLI's `Session`, so
+  approvals, plan mode, subagents, undo and receipts are the same code; the
+  model, mode and "local only" are chosen per chat. HTML and SVG answers open
+  in a sandboxed preview with no network. Terminal sessions open in the window
+  and the other way round. The host listens on the loopback interface behind a
+  per-launch token.
+
+- **The first turn is warmed up while you type.** The REPL used to import the
+  agent stack, start the MCP servers and build the fleet after Enter (about
+  1.5 s), and only then could a local model start on its 7K-token prompt. All
+  of it now happens in the background; a local model reads the fixed prefix
+  ahead, a cloud model is never called early. With Muse Glimmer 1.5 30B on
+  Splash the first token came after 0.2 s instead of 2.5 s.
+
+- **`/effort` and `--effort`** (`models.effort`): how long Splash and OpenAI
+  models think. **`loom --version`**.
+
 - **A local orchestrator does the work itself.** New `orchestration` setting:
   `delegate` (the orchestrator plans and routes, subagents hold the tools),
   `direct` (it holds `ls`, `read_file`, `glob`, `grep`, `write_file`,
@@ -139,6 +157,20 @@
   a hung shell command — can be named.
 
 ### Changed
+
+- **A new project starts from a warm cache.** The system prompt named the
+  project's real path in two places, so a local server read prompt and tools
+  again in every project. Both moved out of it: on Muse Glimmer 1.5 30B, with
+  the server already warm, the first token in a new project came after 0.7 s
+  instead of 13.4 s.
+
+- **A Splash model's reasoning is shown, and sent back.** LangChain's OpenAI
+  client drops `reasoning_content` both ways: a thinking model looked hung, and
+  between two tool calls it forgot why it made the first.
+
+- **Ctrl-C stops work at once.** A streaming model call is dropped at its next
+  token instead of running to the end on your GPU, and a running shell command
+  is killed; it has its own session, so the terminal's Ctrl-C never reached it.
 
 - **`read_file` with no `limit` reads up to 2000 lines or 50 KB**, whichever
   comes first (fewer lines for a small context window), instead of

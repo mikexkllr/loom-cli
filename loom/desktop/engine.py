@@ -182,6 +182,9 @@ class DesktopSession(Session):
             return build_chat(self.settings, self.checkpointer, local_only=self.local_only)
         return super()._build_bundle()
 
+    def _root_parts(self) -> list[str]:
+        return [] if self.options.kind == "chat" else super()._root_parts()
+
     def _context_parts(self) -> list[str]:
         return [] if self.options.kind == "chat" else super()._context_parts()
 

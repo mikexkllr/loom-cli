@@ -197,6 +197,10 @@ class Transcript {
   }
   on_approval(e) {
     if (this.asks.has(e.id)) return;
+    this.busy(false);
+    // The card shows the same diff or command; once is enough.
+    const twin = [...this.tools.values()].findLast((c) => c.event.name === e.name && c.node.classList.contains("busy"));
+    if (twin) twin.node.open = false;
     const feedback = el("input", { placeholder: "Or tell Loom what to do instead", "aria-label": "What to do instead" });
     const answer = (choice) => act("answer", { id: e.id, choice, feedback: feedback.value });
     const args = Object.entries(e.args || {}).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]);
@@ -214,6 +218,7 @@ class Transcript {
   on_approval_done(e) {
     this.asks.get(e.id)?.remove();
     this.asks.delete(e.id);
+    if (!this.asks.size) this.busy(true, "Working");
     if (this.live) $("input").focus({ preventScroll: true });
   }
   on_notice(e) {

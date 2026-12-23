@@ -182,6 +182,7 @@ class Session:
         # The latest turn's answer, for `--output-format json` after a loop.
         self.last_answer: str | None = None
         self._memory_sent = False
+        self._root_sent = False
         # Background build of the fleet (see prewarm). `_generation` moves on
         # every rebuild, so a build that finishes late is never installed over
         # the settings that replaced it.
@@ -243,6 +244,7 @@ class Session:
     def reset(self) -> None:
         self.messages = []
         self._memory_sent = False
+        self._root_sent = False
         self.pending_shell = []
         # New thread_id => the checkpointer's prior state is no longer referenced.
         self.thread_id = sessions_mod.new_thread_id()
@@ -251,6 +253,7 @@ class Session:
         """Continue ``thread_id``: its checkpointed history is the context."""
         self.thread_id = thread_id
         self._memory_sent = True  # the resumed thread already has its context
+        self._root_sent = False  # the project may have moved, and older threads lack it
 
     def reload_settings(self) -> None:
         effort = self.settings.models.effort
@@ -306,7 +309,7 @@ class Session:
             return
         from loom.core.prewarm import read_ahead
 
-        read_ahead(bundle.agent, "\n\n".join([*self._context_parts(), "\u2026"]), self.checkpointer)
+        read_ahead(bundle.agent, "\n\n".join([*self._root_parts(), *self._context_parts(), "\u2026"]), self.checkpointer)
 
     def _await_prewarm(self) -> None:
         """Let a running prewarm finish: it is the same work this turn needs,
@@ -383,6 +386,16 @@ class Session:
                 return p
         return None
 
+    def _root_parts(self) -> list[str]:
+        """The project's real path, for an orchestrator that holds the shell.
+        Not in its system prompt, which has to stay the same across projects."""
+        if not getattr(self.bundle, "direct", False):
+            return []
+        from loom.subagents.base import shell_root_note
+
+        note = shell_root_note().strip()
+        return [f"[Project root]\n{note}"] if note else []
+
     def _context_parts(self) -> list[str]:
         """What a conversation's first message opens with, before the user's
         own words: the project memory file and the repo map."""
@@ -406,6 +419,9 @@ class Session:
         """Prepend one-time context (project memory, repo map, any /compact
         summary) and expand @file mentions."""
         parts: list[str] = []
+        if not self._root_sent and (root := self._root_parts()):
+            parts.extend(root)
+            self._root_sent = True
         if not self._memory_sent:
             parts.extend(self._context_parts())
             self._memory_sent = True

@@ -288,18 +288,16 @@ ends with your answer to the user."""
 
 
 def direct_system_prompt(*, consult: bool) -> str:
-    """The direct orchestrator's base prompt."""
-    root_note = _shell_root_note()
-    paths = _DIRECT_PATHS_RULE + (f"\n{root_note.rstrip()}" if root_note else "")
+    """The direct orchestrator's base prompt.
+
+    The same bytes in every project: a local server then reuses its reading of
+    the prompt and the tools behind it, which took 14 s on a 30B model. What is
+    particular to a project (its real path, above all) opens the conversation
+    instead; see ``Session._prepare_text``.
+    """
     return _DIRECT_SYSTEM_TEMPLATE.format(
-        consult_line=_CONSULT_LINE if consult else "", paths_rule=paths
+        consult_line=_CONSULT_LINE if consult else "", paths_rule=_DIRECT_PATHS_RULE
     )
-
-
-def _shell_root_note() -> str:
-    from loom.subagents.base import shell_root_note
-
-    return shell_root_note()
 
 
 # A run with nobody at the keyboard (`loom "task"`, CI, a benchmark). A question
@@ -987,6 +985,11 @@ def build_orchestrator(
 
     excluded_tools = _orchestrator_excluded_tools(airgap=airgap, direct=direct, plan=plan)
     middleware.append(ToolExclusionMiddleware(excluded_tools))
+
+    from loom.core.statedir import project_state_dir
+    from loom.middleware.stable_prefix import StablePrefix
+
+    middleware.append(StablePrefix(project_state_dir(cwd)))
 
     # The one read tool that remains carries a nudge on every result: anything
     # larger than a targeted check goes to explorer
