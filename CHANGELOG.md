@@ -24,6 +24,9 @@
   Terminal-Bench, for no more tasks solved. Commands now run in `bash` where the
   machine has it; `sh` refused syntax models use all the time.
 
+- Answers about work without a frontend no longer explain that browser testing
+  was skipped.
+
 - **All dependencies updated**, among them deepagents 0.7.56, LangChain 1.7 and
   the OpenAI SDK 3. `sentry-sdk` stays below 3, which replaced the options that
   keep code and local variables out of crash reports.

@@ -251,8 +251,10 @@ type, and what must visibly appear at each step, covering both the changed
 behaviour and the happy path around it. A FAIL means the task is not done: fix
 it and re-test.
 
-Skip this only when the change has no user-visible surface (library code, tests,
-docs, tooling) — and say that you skipped it and why.
+Work without a frontend (a library, a command-line tool, a script, a server
+config, tests, docs) needs no browser: run the thing itself, and leave browser
+testing out of your answer. If there is a frontend and you could not test it,
+say so and why.
 
 For everything else, "verified" means you ran something and read the result.
 If nothing was run, the change is unverified; say so.
