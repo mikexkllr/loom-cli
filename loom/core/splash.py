@@ -270,6 +270,27 @@ def _chat_class():
     return ChatSplash
 
 
+def usual_effort(model_id: str, endpoint: str) -> str:
+    """``high`` for a model whose own default is to think harder than that.
+
+    Splash gives a request without an effort the model's maximum (``xhigh`` on
+    Muse Glimmer). On Terminal-Bench, Loom ran that way and Claude Code, which
+    asks for ``high``, solved about as much with a quarter fewer output tokens. Empty for
+    every other model, and when the server cannot say.
+    """
+    try:
+        resp = httpx.get(f"{endpoint.rstrip('/')}/v1/models", headers=_headers(), timeout=3)
+        resp.raise_for_status()
+        for entry in resp.json()["data"]:
+            if entry.get("id") == model_id:
+                reasoning = entry.get("reasoning") or {}
+                known = "high" in (reasoning.get("efforts") or [])
+                return "high" if known and reasoning.get("default") in ("xhigh", "max") else ""
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError, AttributeError, KeyError):
+        pass
+    return ""
+
+
 def chat_model(model_id: str, endpoint: str, effort: str = "") -> "BaseChatModel":
     """A chat model on the Splash server at ``endpoint``.
 
@@ -278,6 +299,7 @@ def chat_model(model_id: str, endpoint: str, effort: str = "") -> "BaseChatModel
     ``stream_usage`` so streamed turns still report the token counts the cost
     receipt's local share is computed from.
     """
+    effort = effort or usual_effort(model_id, endpoint)
     return _chat_class()(
         model=model_id,
         base_url=f"{endpoint.rstrip('/')}/v1",

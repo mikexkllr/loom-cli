@@ -8,7 +8,7 @@ const MODES = [
   ["plan", "Plan", "Reads only, then proposes a plan to approve"],
   ["yolo", "Auto-approve", "Nothing asks. Your deny rules still apply"],
 ];
-const EFFORTS = [["", "Default effort"], ["none", "No thinking"], ["low", "Low effort"], ["medium", "Medium effort"], ["high", "High effort"]];
+const EFFORTS = [["", "Default effort"], ["none", "No thinking"], ["low", "Low effort"], ["medium", "Medium effort"], ["high", "High effort"], ["xhigh", "Maximum effort"]];
 
 const app = {
   state: { chats: [], projects: [], prefs: {} },

@@ -489,7 +489,7 @@ def _model(session: "Session", args: str) -> bool:
     return True
 
 
-@command("effort", "How hard the models think: /effort [none|low|medium|high|default]")
+@command("effort", "How hard the models think: /effort [none|low|medium|high|xhigh|default]")
 def _effort(session: "Session", args: str) -> bool:
     """For this session only, like Claude Code's: how long to think is a
     property of the task at hand. `/settings models.effort low` keeps it."""

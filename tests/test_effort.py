@@ -1,5 +1,6 @@
 """`effort`, and a Splash model's reasoning surviving the trip both ways."""
 
+import httpx
 import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from typer.testing import CliRunner
@@ -8,6 +9,7 @@ from loom import __version__
 from loom.cli.main import app
 from loom.core import model_router as mr
 from loom.core import settings as st
+from loom.core import splash
 from loom.core.config import LoomConfig
 from loom.ui import slash
 from loom.ui.repl import Session
@@ -19,9 +21,25 @@ def _payload(model):
     return model._get_request_payload([HumanMessage("hi")])
 
 
-def test_effort_reaches_a_splash_request_and_is_absent_by_default():
+def test_effort_reaches_a_splash_request_and_is_absent_by_default(monkeypatch):
+    monkeypatch.setattr(splash, "usual_effort", lambda *a: "")  # not whatever this machine serves
     assert "reasoning_effort" not in _payload(mr.build_model(SPLASH, LoomConfig()))
     assert _payload(mr.build_model(SPLASH, LoomConfig(effort="low")))["reasoning_effort"] == "low"
+
+
+@pytest.mark.parametrize(
+    ("reasoning", "sent"),
+    [({"efforts": ["low", "high", "xhigh"], "default": "xhigh"}, "high"),
+     ({"efforts": ["low", "medium", "high"], "default": "medium"}, None),
+     (None, None)],
+)
+def test_a_splash_model_does_not_think_at_its_maximum_unasked(monkeypatch, reasoning, sent):
+    listing = {"data": [{"id": "x/y:Q4", "reasoning": reasoning}]}
+    monkeypatch.setattr(splash.httpx, "get", lambda url, **k: httpx.Response(
+        200, json=listing, request=httpx.Request("GET", url)))
+    assert _payload(splash.chat_model("x/y:Q4", "http://127.0.0.1:1")).get("reasoning_effort") == sent
+    asked = splash.chat_model("x/y:Q4", "http://127.0.0.1:1", "xhigh")
+    assert _payload(asked)["reasoning_effort"] == "xhigh"
 
 
 def test_effort_none_turns_ollama_thinking_off_and_levels_leave_it_alone():

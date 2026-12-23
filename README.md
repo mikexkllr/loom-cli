@@ -724,11 +724,11 @@ is down.
 
 ### How hard it thinks (`/effort`)
 
-`/effort none|low|medium|high|default`, or `--effort low` for one run, sets how
+`/effort none|low|medium|high|xhigh|default`, or `--effort low` for one run, sets how
 long a Splash or OpenAI model reasons before it answers (Ollama models only
 take `none`). `loom settings set models.effort low` keeps it. A local thinking
 model spends most of an easy question thinking: on Muse Glimmer 1.5 30B a small
-function took 6.7 s by default and 1.4 s at `low`.
+function took 6.7 s at its maximum (`xhigh`) and 1.4 s at `low`.
 
 ## Loom AI Desktop
 

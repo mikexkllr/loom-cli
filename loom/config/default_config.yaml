@@ -99,7 +99,8 @@ advisor_threshold: medium
 orchestration: auto
 
 # How hard a thinking model reasons before it answers: none | low | medium |
-# high, or "" for the model's own default. Applies to Splash and OpenAI models
+# high | xhigh, or "" for the usual: the model's own default, but `high` on a
+# Splash model that would otherwise think at its maximum. Applies to Splash and OpenAI models
 # ("none" also to Ollama). Per session: `/effort low`; per run: `--effort low`.
 effort: ""
 

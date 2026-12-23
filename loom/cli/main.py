@@ -132,7 +132,7 @@ def main(
         help="With a task: text, or json — the answer, session id and cost receipt as one JSON object on stdout.",
     ),
     effort: Optional[str] = typer.Option(
-        None, "--effort", help="How hard the models think: none | low | medium | high (Splash and OpenAI models)."
+        None, "--effort", help="How hard the models think: none | low | medium | high | xhigh (Splash and OpenAI models)."
     ),
     version: bool = typer.Option(False, "--version", "-V", help="Print Loom's version and exit."),
 ) -> None:

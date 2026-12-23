@@ -158,6 +158,11 @@
 
 ### Changed
 
+- **A Splash model no longer thinks at its maximum unasked.** Without an effort
+  in the request, Splash applies the model's own default, `xhigh` on Muse
+  Glimmer. Loom now asks for `high` there, as Claude Code does. `/effort xhigh`
+  brings the old behaviour back.
+
 - **A new project starts from a warm cache.** The system prompt named the
   project's real path in two places, so a local server read prompt and tools
   again in every project. Both moved out of it: on Muse Glimmer 1.5 30B, with

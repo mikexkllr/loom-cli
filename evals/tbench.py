@@ -50,7 +50,8 @@ LOCAL = "ollama/qwen3.8:27b-mlx"
 # localhost Host headers, so containers reach it through a Host-rewriting proxy
 # on the host (evals/splash_proxy.py; see evals/README.md); SPLASH_PROXY is it as a
 # container sees it.
-SPLASH_MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+_SPLASH_DEFAULT = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+SPLASH_MODEL = os.environ.get("LOOM_EVAL_SPLASH_MODEL", _SPLASH_DEFAULT)
 SPLASH_PROXY = os.environ.get("LOOM_EVAL_SPLASH_PROXY", "http://host.docker.internal:18001")
 SPLASH_CONTEXT = 262144
 _OPENCODE_SPLASH = json.dumps({
@@ -59,7 +60,7 @@ _OPENCODE_SPLASH = json.dumps({
             "package": "@opencode/ai/providers/openai-compatible",
             "name": "Splash",
             "settings": {"baseURL": f"{SPLASH_PROXY}/v1", "apiKey": "local"},
-            "models": {SPLASH_MODEL: {"name": "Qwen4 35B",
+            "models": {SPLASH_MODEL: {"name": SPLASH_MODEL,
                                       "limit": {"context": SPLASH_CONTEXT, "output": 32768}}},
         }
     }
@@ -157,7 +158,9 @@ def _select(bench: str) -> None:
     global BENCH, DATASET, JOBS, RESULTS, BROKEN_TASKS, PUBLISHED
     b = BENCHES[bench]
     BENCH, DATASET = bench, b["dataset"]
-    JOBS, RESULTS = EVALS / "jobs" / bench, EVALS / "results" / bench
+    # Another local model is another benchmark: its rows never mix with these.
+    where = bench if SPLASH_MODEL == _SPLASH_DEFAULT else f"{bench}-{SPLASH_MODEL.split('/')[-1].split('-GGUF')[0].lower()}"
+    JOBS, RESULTS = EVALS / "jobs" / where, EVALS / "results" / where
     BROKEN_TASKS, PUBLISHED = b["broken"], b["published"]
 
 

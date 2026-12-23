@@ -36,7 +36,7 @@ LOCAL_PREFIXES = ("ollama/", "ollama:", "splash/", "splash:")
 
 
 # Reasoning efforts, weakest first. "none" turns thinking off.
-EFFORTS = ("none", "low", "medium", "high")
+EFFORTS = ("none", "low", "medium", "high", "xhigh")
 
 
 class LoomConfig(BaseModel):
