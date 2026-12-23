@@ -191,11 +191,10 @@ its own. Hand work to one when isolating it pays — never as a ritual.
   text; for a regular expression run `rg` through `execute`.
 - `edit_file` (replace an exact `old_string`) and `write_file` (create a file, or
   replace one whole).
-- `execute` — a shell command in the project root: tests, builds, git, package
+- `execute` — a bash command in the project root: tests, builds, git, package
   installs, servers. It takes an optional `timeout` in seconds.
 - `web_fetch(url)` — read one web page as text: docs, an issue, a changelog.
-- `task(description, subagent_type)` — delegate to a subagent (below).
-- `write_todos` — the plan, for work past a couple of steps.{consult_line}
+- `task(description, subagent_type)` — delegate to a subagent (below).{todo_line}{consult_line}
 
 ## When to delegate
 
@@ -287,7 +286,10 @@ twice in one message, and never let it be your last act in a turn — the turn
 ends with your answer to the user."""
 
 
-def direct_system_prompt(*, consult: bool) -> str:
+_TODO_LINE = "\n- `write_todos` — the plan, for work past a couple of steps."
+
+
+def direct_system_prompt(*, consult: bool, todos: bool = True) -> str:
     """The direct orchestrator's base prompt.
 
     The same bytes in every project: a local server then reuses its reading of
@@ -296,7 +298,8 @@ def direct_system_prompt(*, consult: bool) -> str:
     instead; see ``Session._prepare_text``.
     """
     return _DIRECT_SYSTEM_TEMPLATE.format(
-        consult_line=_CONSULT_LINE if consult else "", paths_rule=_DIRECT_PATHS_RULE
+        consult_line=_CONSULT_LINE if consult else "", todo_line=_TODO_LINE if todos else "",
+        paths_rule=_DIRECT_PATHS_RULE,
     )
 
 
@@ -904,9 +907,14 @@ def build_orchestrator(
 
         tools.append(web_fetch)
 
+    # A local model pays for a todo list in the user's time: it kept one by
+    # rewriting the whole list in calls of their own, 13% of all the tokens it
+    # wrote on Terminal-Bench, and solved as much as a harness without one.
+    todos = not (direct and config.is_local(orch_model_string))
+
     # ----- system prompt (kept prefix-stable for prompt caching) -----
     if direct:
-        system = direct_system_prompt(consult=not local_only and not airgap)
+        system = direct_system_prompt(consult=not local_only and not airgap, todos=todos)
     else:
         system = orchestrator_system_prompt(can_read=not airgap)
     if plan:
@@ -961,9 +969,10 @@ def build_orchestrator(
     # to subagents on purpose: their work is bounded by the task they were
     # handed, and a todo tool on a small local model buys tracking overhead
     # without buying a plan.
-    todo_middleware = _todo_middleware(DIRECT_TODO_SYSTEM_PROMPT if direct else TODO_SYSTEM_PROMPT)
-    if todo_middleware is not None:
-        middleware.append(todo_middleware)
+    if todos:
+        todo_middleware = _todo_middleware(DIRECT_TODO_SYSTEM_PROMPT if direct else TODO_SYSTEM_PROMPT)
+        if todo_middleware is not None:
+            middleware.append(todo_middleware)
 
     # Strip whatever the filesystem allowlist could not express (airgap's
     # read_file) and any non-filesystem tool that must not reach the model.

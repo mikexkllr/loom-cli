@@ -19,6 +19,11 @@
   ahead, a cloud model is never called early. With Muse Glimmer 1.5 30B on
   Splash the first token came after 0.2 s instead of 2.5 s.
 
+- **A local model working directly no longer keeps a todo list.** It rewrote
+  the whole list in calls of their own: 13% of all the tokens it wrote on
+  Terminal-Bench, for no more tasks solved. Commands now run in `bash` where the
+  machine has it; `sh` refused syntax models use all the time.
+
 - **`/effort` and `--effort`** (`models.effort`): how long Splash and OpenAI
   models think. **`loom --version`**.
 

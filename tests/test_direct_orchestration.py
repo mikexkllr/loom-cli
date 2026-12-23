@@ -235,3 +235,15 @@ def test_the_direct_prompt_keeps_a_working_deliverable_in_place():
     assert "as soon as a first version" in text and "cut short" in text
     # A speed-up task tempts the model to benchmark before it delivers.
     assert "before you benchmark" in text
+
+
+def test_a_local_orchestrator_is_not_offered_a_todo_list(monkeypatch):
+    """It rewrote the list in calls of their own: 13% of all it wrote."""
+    from loom.core.orchestrator import direct_system_prompt
+
+    assert "write_todos" not in direct_system_prompt(consult=False, todos=False)
+    assert "`write_todos`" in direct_system_prompt(consult=True)
+
+    _bundle, main, _subs = _build(monkeypatch)
+    assert "TodoListMiddleware" not in _mw_names(main)
+    assert "write_todos" not in main["system_prompt"]

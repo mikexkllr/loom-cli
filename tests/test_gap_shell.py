@@ -144,3 +144,9 @@ def test_long_non_ascii_output_says_it_was_cut_too(tmp_path):
 def test_stderr_survives_a_timeout(tmp_path):
     r = _backend(tmp_path).execute("echo 'waiting for lock' >&2; sleep 60", timeout=1)
     assert r.exit_code == 124 and "waiting for lock" in r.output
+
+
+@pytest.mark.skipif(shell._SHELL == "/bin/sh", reason="no bash here")
+def test_commands_run_in_bash(tmp_path):
+    result = _backend(tmp_path).execute("[[ a == a ]] && cat <(echo hi) &> out.txt; cat out.txt")
+    assert (result.output.strip(), result.exit_code) == ("hi", 0)

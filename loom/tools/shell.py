@@ -21,6 +21,7 @@ POSIX only; elsewhere the deepagents implementation is used unchanged.
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -41,6 +42,9 @@ from deepagents.backends.protocol import (
 from loom.tools.sandbox import OutsideProjectError, external_approved, project_key
 
 _POSIX = os.name == "posix"
+# Models write bash. Debian's and Ubuntu's sh refuses `&>`, `[[` and `<( )`, and
+# each refusal costs another round.
+_SHELL = (shutil.which("bash") if _POSIX else None) or "/bin/sh"
 
 # Commands `execute` is waiting on right now. They run in their own session, so
 # a terminal's Ctrl-C never reaches them: without this, interrupting a turn left
@@ -168,9 +172,8 @@ class LoomShellBackend(LocalShellBackend):
 
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
             try:
-                proc = subprocess.Popen(  # noqa: S602 — LLM-driven shell, by design
-                    command,
-                    shell=True,
+                proc = subprocess.Popen(  # noqa: S603 — LLM-driven shell, by design
+                    [_SHELL, "-c", command],
                     stdin=subprocess.DEVNULL,
                     stdout=out,
                     stderr=err,
