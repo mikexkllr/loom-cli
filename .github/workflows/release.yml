@@ -32,6 +32,11 @@ jobs:
           - os: windows-latest
             asset: loom-windows-x64.exe
     runs-on: ${{ matrix.os }}
+    env:
+      # The runner's own Python on macOS keeps the standard library in 60 separate
+      # libraries. The binary unpacks them on every start and macOS checks each one:
+      # 5 s for `loom --version` instead of 1.6 s. uv's Python has them built in.
+      UV_PYTHON_PREFERENCE: ${{ startsWith(matrix.os, 'macos') && 'only-managed' || 'managed' }}
     steps:
       - uses: actions/checkout@v4
 
