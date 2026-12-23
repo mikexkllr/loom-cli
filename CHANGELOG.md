@@ -27,10 +27,16 @@
 - Answers about work without a frontend no longer explain that browser testing
   was skipped.
 
-- **The standalone binary is a third smaller and starts faster.** It unpacked
-  11,000 files on every start; 8,500 were Python sources it already contained
-  compiled, and 2,000 described AWS services Loom never calls. Built on the same
-  Mac: 83 to 56 MB, and 4.5 to 3.3 s until the first request to the model.
+- **The macOS binary starts in 1.4 s instead of 8.4 s** (until the first request
+  to the model, M4 Max). It unpacked itself on every start, and macOS checked each
+  of its 90 libraries again. It now unpacks once per build, to
+  `~/Library/Application Support/loom-cli/builds`; the first start after an install
+  or update still takes as long as before. It is still one file, and
+  `loom uninstall` removes the folder too.
+
+- **All standalone binaries are smaller**, on Apple silicon 56 instead of 83 MB:
+  they carried 8,500 Python sources they already contained compiled, and
+  descriptions of AWS services Loom never calls.
 
 - **All dependencies updated**, among them deepagents 0.7.56, LangChain 1.7 and
   the OpenAI SDK 3. `sentry-sdk` stays below 3, which replaced the options that

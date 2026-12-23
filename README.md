@@ -150,6 +150,10 @@ with the current version** — accepting downloads, verifies, and resumes
 your session on the new build in place; declining just continues. Piped/
 non-interactive runs (scripts, CI) only ever print a notice, never prompt.
 
+On macOS the binary unpacks itself once per build, to
+`~/Library/Application Support/loom-cli/builds`, so the first start after an
+install or update takes a few seconds longer than the ones after it.
+
 Prefer to grab a specific binary yourself instead of running a script? Every
 asset lives at a fixed URL under the
 [latest release](https://github.com/mikexkllr/loom-cli/releases/latest), so

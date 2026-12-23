@@ -140,7 +140,7 @@ def install_launcher() -> Path:
     """
     from loom.core import update
 
-    command = [sys.executable, "desktop"] if update.is_frozen() else [
+    command = [str(update.executable()), "desktop"] if update.is_frozen() else [
         sys.executable, "-P", "-c", "from loom.cli.main import run; run()", "desktop"]
     if sys.platform == "darwin":
         return _mac_launcher(command)

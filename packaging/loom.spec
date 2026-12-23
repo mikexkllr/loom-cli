@@ -100,6 +100,7 @@ METADATA_ONLY = [
 # source/dev build with nothing in env produces an empty module, and full mode
 # falls back to the user's own Langfuse keys via /privacy setup.
 import os as _os
+import sys as _sys
 
 _built = REPO_ROOT / "loom" / "_built.py"
 _built_token = _os.environ.get("LOOM_CLIENT_TOKEN", "")
@@ -144,7 +145,7 @@ def _is_unused_aws(dest: str) -> bool:
 for pkg in COLLECT_PACKAGES:
     try:
         # Without the .py files: the modules are in the archive already, compiled,
-        # and the one-file binary unpacks every data file on every start.
+        # and every data file has to be unpacked before Loom can start.
         pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg, include_py_files=False)
     except Exception:
         if pkg in REQUIRED_PACKAGES:
@@ -199,6 +200,13 @@ if DESKTOP:
         version=__version__,
         info_plist={"NSHighResolutionCapable": True, "LSMinimumSystemVersion": "11.0"},
     )
+elif _sys.platform == "darwin":
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="loom", console=True, upx=False)
+    COLLECT(exe, a.binaries, a.datas, upx=False, name="loom-folder")
+    _sys.path.insert(0, SPECPATH)
+    import unpack_once
+
+    unpack_once.build(Path(DISTPATH) / "loom-folder", Path(DISTPATH) / "loom")
 else:
     exe = EXE(
         pyz,

@@ -27,7 +27,6 @@ import os
 import platform
 import shutil
 import subprocess
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -66,7 +65,8 @@ def _looks_frozen(path: Path) -> bool:
     """
     try:
         with path.open("rb") as f:
-            return f.read(2) != b"#!"
+            head = f.read(64)
+            return not head.startswith(b"#!") or b"# loom-unpack-once" in head
     except OSError:
         return False
 
@@ -76,7 +76,7 @@ def running_binary() -> Path | None:
     if not update.is_frozen():
         return None
     try:
-        return Path(sys.executable).resolve()
+        return update.executable()
     except OSError:
         return None
 
@@ -181,6 +181,7 @@ class Plan:
     data_contents: list[tuple[str, str]] = field(default_factory=list)
     project: Path | None = None
     frozen: bool = False
+    unpacked: Path | None = None  # the macOS binary's unpacked builds
 
     @property
     def running(self) -> Path | None:
@@ -204,6 +205,7 @@ def plan(root: str | Path = ".") -> Plan:
         data_contents=data_contents(),
         project=project_data(root),
         frozen=update.is_frozen(),
+        unpacked=update.unpacked_dir() if update.unpacked_dir().is_dir() else None,
     )
 
 
@@ -262,7 +264,7 @@ def is_windows() -> bool:
     return platform.system() == "Windows"
 
 
-def delete_running_and_exit(target: Path, *, code: int = 0) -> None:
+def delete_running_and_exit(target: Path, *, code: int = 0, unpacked: Path | None = None) -> None:
     """Remove the binary this process is running from, then leave immediately.
 
     **Nothing may run between the unlink and the exit** — not a print, not an
@@ -285,6 +287,8 @@ def delete_running_and_exit(target: Path, *, code: int = 0) -> None:
         _schedule_windows_delete(target)
         return
     path = str(target)
+    if unpacked is not None:  # this process runs from in there
+        shutil.rmtree(unpacked, ignore_errors=True)
     os.unlink(path)
     os._exit(code)
 

@@ -1157,6 +1157,8 @@ def uninstall(
         for path in the_plan.binaries:
             if path != running:
                 report(*un.remove(path))
+        if the_plan.unpacked is not None and running is None:
+            report(*un.remove(the_plan.unpacked))
     if running is not None:
         render.note(console, f"removed {running}", kind="good")
 
@@ -1178,7 +1180,7 @@ def uninstall(
         # Does not return on POSIX: the unlink is the last thing this process
         # can safely do, so the exit code goes in rather than being raised
         # after. See uninstall.delete_running_and_exit.
-        un.delete_running_and_exit(running, code=1 if failures else 0)
+        un.delete_running_and_exit(running, code=1 if failures else 0, unpacked=the_plan.unpacked)
         # Windows only — the file is locked, so a detached helper removes it
         # once we exit.
         console.print("  [loom.muted]the binary is removed a moment after this exits[/loom.muted]")
@@ -1194,6 +1196,8 @@ def _print_uninstall_plan(the_plan, root: str) -> None:
             label = "binary" if i == 0 else ""
             suffix = "  (running)" if path == the_plan.running else ""
             rows.append((label, Text(f"{path}{suffix}", style="loom.text")))
+        if the_plan.unpacked is not None:
+            rows.append(("", Text(f"{the_plan.unpacked}  (unpacked)", style="loom.text")))
     else:
         detail = (
             "none found on PATH"

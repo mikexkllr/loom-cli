@@ -36,6 +36,25 @@ def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def executable() -> Path:
+    """The file the user installed, which is what an update replaces.
+
+    On macOS that is not ``sys.executable``: the installed file unpacks itself
+    once and starts Loom from there, leaving its own path next to it (see
+    packaging/unpack_once.py).
+    """
+    running = Path(sys.executable).resolve()
+    try:
+        return Path((running.parent / "launcher").read_text()).resolve()
+    except OSError:
+        return running
+
+
+def unpacked_dir() -> Path:
+    """Where the macOS binary unpacks its builds."""
+    return Path.home() / "Library" / "Application Support" / "loom-cli" / "builds"
+
+
 def asset_name() -> str:
     """Must match the names release.yml publishes assets under."""
     system = platform.system()
@@ -84,7 +103,7 @@ def check() -> UpdateCheck:
     published checksum for this OS/arch — no version numbers to parse or
     drift out of sync, just "is this the same bytes GitHub has right now"."""
     asset = asset_name()
-    running = Path(sys.executable).resolve()
+    running = executable()
     latest_sha = _fetch_latest_sha(asset, timeout=TIMEOUT)
     if latest_sha is None:
         raise RuntimeError(f"no checksum published for {asset} in the latest release")
@@ -140,7 +159,7 @@ def check_for_startup(retry_after_failure_minutes: float = 30.0) -> UpdateCheck 
             return None
         _save_cache({"checked_at": now, "asset": asset, "latest_sha256": latest_sha})
 
-        running = Path(sys.executable).resolve()
+        running = executable()
         result = UpdateCheck(asset=asset, current_sha256=_sha256(running), latest_sha256=latest_sha)
         return None if result.up_to_date else result
     except Exception:
@@ -244,7 +263,7 @@ def apply(result: UpdateCheck, *, console) -> None:
 
     Does not return on POSIX: the swap is the last thing this process does.
     """
-    running = Path(sys.executable).resolve()
+    running = executable()
     tmp_path = _download_to_tmp(result, running, console=console)
     try:
         tmp_path.chmod(0o755)
@@ -280,7 +299,7 @@ def apply_and_relaunch(result: UpdateCheck, *, console, argv: list[str]) -> None
     instead of requiring a second manual launch. Never returns on success —
     either execs into the new binary (Unix) or exits after a child run of it
     (Windows), so callers should treat this as the last thing they do."""
-    running = Path(sys.executable).resolve()
+    running = executable()
     tmp_path = _download_to_tmp(result, running, console=console)
     try:
         tmp_path.chmod(0o755)
