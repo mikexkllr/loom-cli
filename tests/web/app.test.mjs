@@ -394,9 +394,11 @@ test("chats appear, change and disappear as the host says", async () => {
   assert.ok(page.$("chats").querySelector(".waiting"));
   page.emit("", { type: "chat", chat: chat("a", { title: "Renamed" }) });
   assert.equal(page.$("title").textContent, "Renamed");
-  page.$("search").value = "renam";
-  page.$("search").dispatch("input");
-  assert.deepEqual(page.$("chats").querySelectorAll(".chat").map((n) => n.textContent), ["Renamed"]);
+  page.document.body.dispatch("keydown", { key: "k", metaKey: true });
+  const field = page.$("menu").querySelector("input");
+  field.value = "renam";
+  field.dispatch("input");
+  assert.deepEqual(page.$("menu").querySelectorAll("button").map((n) => n.querySelector("span").textContent), ["Renamedproj"]);
   page.emit("", { type: "deleted", id: "a" });
   assert.match(page.text(), /What do you want to know\?/);
 });
@@ -423,6 +425,92 @@ test("the slower of two chats does not replace the one opened last", async () =>
   await settle();
   page.paint();
   assert.equal(page.text(), "from b");
+});
+
+// ---------------------------------------------------------------- the shape of a turn
+const EDIT = ["--- a/src/a.py", "+++ b/src/a.py", "@@ -1,2 +1,2 @@", "--- old comment", "+new", "+two"];
+
+test("several steps fold into one line once the agent goes on", async () => {
+  const page = await opened();
+  page.say(tool("1", "read_file"), result("1", "x"), tool("2", "read_file"), result("2", "x"), tool("3", "execute"));
+  const group = page.one(".work");
+  assert.ok(group.open && !group.classList.contains("sealed"), "work in progress stays in view");
+  page.say(text("Done"));
+  assert.equal(group.open, false);
+  assert.equal(group.querySelector("summary").textContent, "Read 2 files, ran a command");
+  page.say(result("3", "error", { error: true }));
+  assert.equal(group.querySelector("summary").textContent, "Read 2 files, ran a command1 failed");
+});
+
+test("the turn's changed files are added up, without the refused ones", async () => {
+  const page = await opened();
+  page.say(tool("1", "edit_file", { diff: EDIT, stat: [2, 1] }), result("1", "ok"), tool("2", "write_file", { diff: EDIT, stat: [500, 0] }), result("2", "ok"),
+    tool("3", "edit_file", { diff: ["+++ b/no.py", "+x"] }), result("3", "[policy] declined"), { type: "turn_end", status: "complete", receipt: null });
+  const card = page.one(".changed");
+  assert.match(card.textContent, /^1 file changed\+502−1/);
+  assert.equal(card.querySelector(".row-file").textContent, "src/a.py+502−1");
+  page.button("Undo", card).click();
+  await settle();
+  assert.equal(page.sent("chats/a/undo").length, 1);
+  const counted = () => page.calls.filter((c) => c.path.startsWith("changes")).length;
+  const before = counted();
+  page.say({ type: "undone", files: ["src/a.py"] });
+  assert.equal(counted(), before + 1, "the Changes button is counted again");
+  assert.equal(page.button("Undo", card), undefined, "undo only reaches the last turn");
+});
+
+test("the plan stays above the message box while the turn runs", async () => {
+  const page = await opened();
+  page.say(tool("1", "write_todos", { todos: [{ status: "completed", content: "a" }, { status: "in_progress", content: "b" }] }));
+  assert.equal(page.$("plan").hidden, false);
+  assert.equal(page.$("plan").querySelector("summary").textContent, "b1 of 2");
+  page.say({ type: "turn_end", status: "complete", receipt: null });
+  assert.equal(page.$("plan").hidden, true);
+});
+
+test("a slash lists the commands, and Enter runs the one that fits", async () => {
+  const page = await opened();
+  const type = (value) => { page.$("input").value = value; page.$("input").dispatch("input"); };
+  type("/");
+  assert.equal(page.$("menu").querySelector("button").querySelector("span").textContent.startsWith("/diff"), true);
+  type("/comp");
+  page.$("input").dispatch("keydown", { key: "Enter" });
+  await settle();
+  assert.equal(page.sent("chats/a/compact").length, 1);
+  assert.equal(page.sent("chats/a/send").length, 0);
+  assert.equal(page.$("input").value, "");
+});
+
+test("the changes panel numbers the lines as the file has them", async () => {
+  const diff = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -7,2 +7,3 @@\n same\n-old\n+new\n+more\n";
+  const page = await opened({ routes: { changes: { git: true, branch: "main", diff, untracked: ["b.py"], truncated: true } } });
+  assert.equal(page.$("show-changes").textContent, "Changes+2−1");
+  page.$("show-changes").click();
+  await settle();
+  const lines = page.$("panel-body").querySelector(".diff").children.slice(1);
+  assert.deepEqual(lines.map((n) => [n.dataset.n, n.textContent]), [["7", " same"], ["8", "-old"], ["8", "+new"], ["9", "+more"]]);
+  assert.match(page.$("panel-body").textContent, /b\.pynew.*too large/);
+});
+
+test("the headers move the window only where they replace its title bar", async () => {
+  for (const overlay_titlebar of [true, false]) {
+    const page = await loadPage({ state: { overlay_titlebar } });
+    const press = (id, detail) => page.$(id).dispatch("mousedown", { button: 0, detail });
+    press("title", 1); press("title", 2); press("toggle-side", 1); press("input", 1);
+    await settle();
+    assert.deepEqual(page.calls.map((c) => c.path).filter((c) => c.startsWith("window")), overlay_titlebar ? ["window/drag", "window/zoom"] : []);
+  }
+});
+
+test("a project folds, lists six sessions, and remembers how it was left", async () => {
+  const page = await loadPage({ chats: Array.from({ length: 9 }, (_, n) => chat(`c${n}`)) });
+  const rows = () => page.$("chats").querySelectorAll(".chat").length;
+  assert.equal(rows(), 6);
+  page.button("Show 3 more", page.$("chats")).click();
+  assert.equal(rows(), 9);
+  page.button("proj", page.$("chats")).click();
+  assert.equal(rows(), 0);
+  assert.deepEqual(page.sent("prefs").at(-1), { panel: { shut: ["/home/me/proj"] } });
 });
 
 // ---------------------------------------------------------------- known bugs

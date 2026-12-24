@@ -882,6 +882,7 @@ def test_tool_cards_say_what_the_call_is_about(tmp_path):
     cards = {e["id"]: e for e in events if e["type"] == "tool"}
     assert cards["1"]["brief"] == "ls -la" and cards["1"]["args"]["command"].endswith("echo two")
     assert {"-a = 1", "+a = 2"} <= set(cards["2"]["diff"])
+    assert cards["2"]["stat"] == [1, 1]
     assert cards["3"]["todos"] == todos
     assert (cards["4"]["role"], cards["4"]["prompt"], cards["4"]["model"]) == ("advisor", "which db?", MODEL)
     assert len(cards["5"]["args"]["pattern"]) == 2000
@@ -1008,3 +1009,10 @@ def test_a_process_that_cannot_start_says_why(run_main, tmp_path, options):
     code, events = run_main(tmp_path / "p", options)
     assert code == 1
     assert [e["type"] for e in events] == ["error"] and events[0]["text"]
+
+
+def test_a_long_diff_is_cut_but_counted_whole():
+    diff = ["--- a/x", "+++ b/x", "@@ -0,0 +1,900 @@", *["+line"] * 900]
+    shown = engine._shown(diff)
+    assert len(shown) == engine._DIFF_LINES + 1 and shown[-1] == "… 503 more lines"
+    assert engine._shown(diff[:5]) == diff[:5]

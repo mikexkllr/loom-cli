@@ -113,8 +113,11 @@ def _in_window(server: Any) -> None:
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     window = webview.create_window(
-        "Loom", server.url, width=1240, height=820, min_size=(720, 480), background_color="#12161f", text_select=True,
+        "Loom", server.url, width=1240, height=820, min_size=(720, 480), background_color="#181819", text_select=True,
     )
+
+    if sys.platform == "darwin":
+        _blend_title_bar(window, server.host_app)
 
     def pick_folder() -> str | None:
         kind = getattr(webview, "FileDialog", None)
@@ -125,6 +128,54 @@ def _in_window(server: Any) -> None:
 
     server.host_app.pick_folder = pick_folder
     webview.start()
+
+
+def _blend_title_bar(window: Any, host: Any) -> None:
+    """Let the page fill the window, as Mac apps with a sidebar do; the close,
+    minimize and zoom buttons stay, over the page. The page says when one of its
+    headers is pressed, and macOS moves the window: pywebview's own drag region
+    throws it off the screen on a second display."""
+    pressed: list[Any] = [None]
+
+    def blend() -> None:  # on the main thread, before the page is asked for
+        import AppKit
+
+        native = window.native
+        native.setStyleMask_(native.styleMask() | AppKit.NSWindowStyleMaskFullSizeContentView)
+        native.setTitlebarAppearsTransparent_(True)
+        native.setTitleVisibility_(AppKit.NSWindowTitleHidden)
+        # An empty toolbar makes the bar as tall as the page's header, which
+        # centres the buttons in it.
+        native.setToolbar_(AppKit.NSToolbar.alloc().initWithIdentifier_("loom"))
+        native.setToolbarStyle_(AppKit.NSWindowToolbarStyleUnifiedCompact)
+        native.setTitlebarSeparatorStyle_(AppKit.NSTitlebarSeparatorStyleNone)
+        # pywebview paints the bar, which would hide the page's header.
+        bar = native.standardWindowButton_(AppKit.NSWindowCloseButton).superview().superview()
+        bar.setBackgroundColor_(AppKit.NSColor.clearColor())
+
+        def note(event: Any) -> Any:
+            pressed[0] = event
+            return event
+
+        AppKit.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(AppKit.NSEventMaskLeftMouseDown, note)
+        host.move_window = move
+        host.overlay_titlebar = True
+
+    def move(zoom: bool) -> None:  # from a request's thread
+        import AppKit
+        from PyObjCTools import AppHelper
+
+        def go() -> None:
+            if zoom:
+                window.native.performZoom_(None)
+            elif pressed[0] is not None and AppKit.NSEvent.pressedMouseButtons() & 1:
+                window.native.performWindowDragWithEvent_(pressed[0])
+
+        AppHelper.callAfter(go)
+
+    events = getattr(window, "events", None)
+    if events is not None:
+        events.before_show += blend
 
 
 # ---------------------------------------------------------------------------

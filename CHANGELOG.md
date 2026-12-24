@@ -12,6 +12,14 @@
   and the other way round. The host listens on the loopback interface behind a
   per-launch token.
 
+- **The desktop app has a new interface.** The message box is in the middle of
+  the start page with the project picked inside it; steps fold into one line
+  ("Read 2 files, ran a command"); the current plan is pinned; every turn ends
+  with its changed files, Undo and Review. `⌘K` finds chats, projects and
+  actions, `/` lists commands. The Changes panel has line numbers and colours,
+  settings are in sections, and on macOS the page reaches under the title bar.
+  A diff in an approval is cut after 400 lines instead of 80.
+
 - **The first turn is warmed up while you type.** The REPL used to import the
   agent stack, start the MCP servers and build the fleet after Enter (about
   1.5 s), and only then could a local model start on its 7K-token prompt. All

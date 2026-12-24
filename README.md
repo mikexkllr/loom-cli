@@ -759,7 +759,11 @@ notarized, so macOS asks you to allow it in System Settings the first time.
   no network access.
 - **Code session**: the CLI's agent in a folder you pick. Approvals with the
   diff, plan mode, subagents, `@file`, images, undo, and a Changes panel with
-  the uncommitted diff. Several run at once.
+  the uncommitted diff. Several run at once. A finished run of tools folds into
+  one line, the plan stays above the message box, and each turn ends with the
+  files it changed, to review or undo.
+- **By keyboard**: `⌘K` finds any chat, project or action, `/` lists commands,
+  `@` files, `Shift+Tab` changes the mode, `Esc` stops.
 - **Hybrid per chat**: pick a local or cloud model in each chat. Amber ran here
   for free, blue was billed, and every turn ends in a receipt. "Local only"
   keeps a chat off every cloud model.

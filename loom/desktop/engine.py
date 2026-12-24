@@ -127,6 +127,12 @@ class _Tasks:
         return self.bound.get(key, ("", "subagent"))
 
 
+def _shown(diff: list[str]) -> list[str]:
+    if len(diff) <= _DIFF_LINES:
+        return diff
+    return [*diff[:_DIFF_LINES], f"… {len(diff) - _DIFF_LINES} more lines"]
+
+
 class DesktopSession(Session):
     """A Session whose transcript is a stream of events."""
 
@@ -280,7 +286,7 @@ class DesktopSession(Session):
             for msg in messages if isinstance(messages, list) else []:
                 for call in getattr(msg, "tool_calls", None) or []:
                     if call["name"] in ("write_file", "edit_file") and call.get("id"):
-                        self._diffs[call["id"]] = self._diff(call["name"], call.get("args") or {})
+                        self._diffs[call["id"]] = self._diff_lines(call["name"], call.get("args") or {})
 
     def _stream(self, agent, inputs, run_config) -> str | None:
         stream = agent.stream(inputs, config=run_config, stream_mode=["updates", "messages"], subgraphs=True)
@@ -334,7 +340,10 @@ class DesktopSession(Session):
         }
         if name in ("write_file", "edit_file"):
             noted = self._diffs.pop(event["id"], None)
-            event["diff"] = self._diff(name, args) if noted is None else noted
+            lines = self._diff_lines(name, args) if noted is None else noted
+            # Counted here: the page gets a long diff cut short. The first two
+            # lines are the file's names, which begin with +++ and ---.
+            event.update(diff=_shown(lines), stat=[sum(line[:1] == sign for line in lines[2:]) for sign in "+-"])
         elif name == "write_todos":
             event["todos"] = args.get("todos") or []
         elif name in ("task", "consult"):
@@ -372,10 +381,6 @@ class DesktopSession(Session):
         self.emit({"type": "text", "agent": "", "role": "orchestrator", "delta": text})
         return text
 
-    def _diff(self, name: str, args: dict) -> list[str]:
-        text = self._diff_for(name, args)
-        return text.plain.splitlines()[:_DIFF_LINES] if text is not None else []
-
     # ----- approvals
     def _confirm(self, tool_name: str, tool_input: dict, reason: str) -> "bool | tuple[bool, str]":
         """Ask in the window. Runs on a tool worker thread and blocks it alone:
@@ -395,7 +400,7 @@ class DesktopSession(Session):
         self.emit(
             {
                 "type": "approval", "id": ask_id, "name": tool_name, "args": args, "reason": reason,
-                "remember": key, "diff": self._diff(tool_name, tool_input or {}),
+                "remember": key, "diff": _shown(self._diff_lines(tool_name, tool_input or {})),
             }
         )
         try:

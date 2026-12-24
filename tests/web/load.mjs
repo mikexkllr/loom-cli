@@ -65,11 +65,11 @@ export async function loadPage({ chats = [], routes = {}, models = [], platform 
   const navigator = { platform, clipboard: { writeText: async () => {} } };
   const setTimeout = () => 0;
   const markdown = await loadMarkdown({ document, navigator, setTimeout, raf });
-  const { el, Streaming } = markdown;
+  const { el, highlight, Streaming } = markdown;
   await run("app.js", {
-    el, markdown: markdown.markdown, Streaming, document, navigator, fetch, EventSource, Notification,
+    el, highlight, markdown: markdown.markdown, Streaming, document, navigator, fetch, EventSource, Notification,
     globalThis: { Notification }, window: { focus() {} }, innerWidth: 1200, innerHeight: 800,
-    matchMedia: () => ({ matches: false, addEventListener() {} }), Date: { now: () => clock.now },
+    matchMedia: () => ({ matches: false, addEventListener() {} }), Date: Object.assign(class extends Date {}, { now: () => clock.now }),
     setTimeout, clearTimeout() {}, setInterval() {},
     requestAnimationFrame: raf.requestAnimationFrame, cancelAnimationFrame: raf.cancelAnimationFrame,
   });

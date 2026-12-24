@@ -309,6 +309,9 @@ class Host:
         self.previews: dict[str, str] = {}
         # Set by the native window; a browser tab cannot open a folder dialog.
         self.pick_folder: Callable[[], str | None] | None = None
+        # The page reaches under the window's title bar and leaves room for its buttons.
+        self.overlay_titlebar = False
+        self.move_window: Callable[[bool], None] | None = None
         self._stop = threading.Event()
         threading.Thread(target=self._sweep, daemon=True).start()
 
@@ -354,6 +357,7 @@ class Host:
             "version": __version__, "chats": rows, "projects": prefs.get("projects", []),
             "prefs": {k: v for k, v in prefs.items() if k != "projects"},
             "can_pick_folder": self.pick_folder is not None, "home": str(Path.home()),
+            "overlay_titlebar": self.overlay_titlebar,
         }
 
     # ----- engines
@@ -674,6 +678,10 @@ class Handler(BaseHTTPRequestHandler):
                 return {"path": app.store.add_project(str(body["path"]))}
             case ["api", "projects", "remove"]:
                 return app.store.remove_project(str(body["path"]))
+            case ["api", "window", "drag" | "zoom" as what]:
+                if app.move_window:
+                    app.move_window(what == "zoom")
+                return None
             case ["api", "prefs"]:
                 app.store.set_prefs(**{k: v for k, v in body.items() if k in ("theme", "defaults", "panel")})
                 return None

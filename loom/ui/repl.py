@@ -929,12 +929,18 @@ class Session:
 
     def _diff_for(self, tool_name: str, tool_input: dict) -> Text | None:
         """Unified diff preview for write_file / edit_file approvals."""
+        lines = self._diff_lines(tool_name, tool_input)
+        return render.diff(self.console, lines) if lines else None
+
+    def _diff_lines(self, tool_name: str, tool_input: dict) -> list[str]:
+        """What a write_file / edit_file call would change, as a unified diff.
+        Empty for any other tool, and when nothing would change."""
         # deepagents' own FilesystemMiddleware tools (used by the orchestrator
         # directly) key the target path as `file_path`; Loom's sandboxed tools
         # (used by subagents) key it as `path`.
         path = tool_input.get("path") or tool_input.get("file_path")
         if not path:
-            return None
+            return []
         try:
             outside = sandbox.external_path(str(path))
             if outside is not None:
@@ -943,7 +949,7 @@ class Session:
                 target = sandbox.resolve_in_sandbox(str(path))
                 display_path = target.relative_to(self.cwd)
         except Exception:
-            return None
+            return []
         if tool_name == "edit_file":
             old = str(tool_input.get("old_string", ""))
             new = str(tool_input.get("new_string", ""))
@@ -954,13 +960,10 @@ class Session:
                 old = ""
             new = str(tool_input.get("content", ""))
         else:
-            return None
-        lines = list(
+            return []
+        return list(
             difflib.unified_diff(old.splitlines(), new.splitlines(), fromfile=f"a/{display_path}", tofile=f"b/{display_path}", lineterm="")
         )
-        if not lines:
-            return None
-        return render.diff(self.console, lines)
 
     # ----- rendering (Claude Code style: ⏺ bullets + ⎿ results) -----
 
